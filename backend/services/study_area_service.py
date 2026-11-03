@@ -104,4 +104,4 @@ def get_study_area_by_id(study_area_id: str, db: Optional[Session] = None) -> Op
     if areas and any(k in (study_area_id or "").lower() for k in ["nepal", "glof", "trishuli", "lhende", "bhote", "aoi"]):
         return areas[0]
     
-    return areas[0] if areas else None
+    return None
