@@ -165,7 +165,13 @@ export const ResultsPage: React.FC = () => {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
               <div><strong>Solver Engine:</strong> Level 1 — Native 2D Diffusive Wave</div>
               <div><strong>Execution Wall Time:</strong> {(results.executionTimeSeconds || 0.0).toFixed(2)} seconds</div>
-              <div><strong>Data Source:</strong> {results.dataSource === 'live' ? 'Live Python 2D Engine Output' : 'Cached Pipeline Result'}</div>
+              <div><strong>Data Source:</strong> {results.dataSource === 'simulated' ? 'FloodLens Level 1 solver output'
+                : results.dataSource === 'demo' ? 'Demo / fallback data'
+                : results.dataSource === 'mock' ? 'Mock data'
+                : results.dataSource === 'observed' ? 'Observed measurements'
+                : results.dataSource === 'forecast' ? 'Forecast data'
+                : results.dataSource === 'live' ? 'Legacy source (unverified)'
+                : 'Source not specified'}</div>
               <div><strong>CRS Transformation:</strong> EPSG:32643 (UTM 43N) → EPSG:4326 (WGS84 GeoJSON)</div>
             </div>
           </div>

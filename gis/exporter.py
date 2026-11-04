@@ -105,6 +105,7 @@ def export_simulation_gis_results(
     # Timeline Summary File
     timeline_bundle = {
         "simulationId": sim_id,
+        "data_source": "simulated",
         "timesteps": timesteps_summary
     }
     timeline_path = os.path.join(target_dir, "timeline.json")
@@ -216,6 +217,7 @@ def export_simulation_gis_results(
     # 8. Master GIS Result Metadata
     master_metadata = {
         "simulation_id": sim_id,
+        "data_source": "simulated",
         "solver_name": grid_result.solver_name,
         "solver_level": grid_result.solver_level,
         "execution_time_seconds": grid_result.execution_time_seconds,

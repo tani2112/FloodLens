@@ -43,7 +43,7 @@ export interface Simulation {
   scenarioId: string;
   modelLevel: ModelLevel;
   status: 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
-  dataSource: 'mock' | 'live';
+  dataSource: 'mock' | 'demo' | 'simulated' | 'observed' | 'forecast' | 'live' | 'unknown';
   createdAt: string;
   parameters?: ScenarioParameters;
 }
@@ -72,7 +72,7 @@ export interface FloodResult {
   roadsAffectedKm: number;
   massBalanceErrorPercent?: number;
   executionTimeSeconds?: number;
-  dataSource: 'mock' | 'live';
+  dataSource: 'mock' | 'demo' | 'simulated' | 'observed' | 'forecast' | 'live' | 'unknown';
 }
 
 export interface TimestepSummary {
@@ -86,6 +86,7 @@ export interface TimestepSummary {
 export interface TimelineSummary {
   simulationId: string;
   timesteps: TimestepSummary[];
+  dataSource?: 'simulated' | 'demo' | 'unknown';
 }
 
 export interface FloodLayerBin {

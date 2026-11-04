@@ -86,7 +86,7 @@ def get_flood_results(simulation_id: str, db: Optional[Session] = None) -> Optio
         roadsAffectedKm=roads_affected_km,
         massBalanceErrorPercent=mb.get("mass_balance_error_percent", 0.0),
         executionTimeSeconds=meta_data.get("execution_time_seconds", 0.0),
-        dataSource="live"
+        dataSource=meta_data.get("data_source", "unknown")
     )
 
 def get_simulation_timeline(simulation_id: str, db: Optional[Session] = None) -> Optional[TimelineSummarySchema]:
@@ -100,7 +100,8 @@ def get_simulation_timeline(simulation_id: str, db: Optional[Session] = None) ->
             t_data = json.load(f)
             return TimelineSummarySchema(
                 simulationId=t_data.get("simulationId", simulation_id),
-                timesteps=[TimestepSummarySchema(**ts) for ts in t_data.get("timesteps", [])]
+                timesteps=[TimestepSummarySchema(**ts) for ts in t_data.get("timesteps", [])],
+                dataSource=t_data.get("data_source", "unknown")
             )
 
     # Derived fallback timeline for pre-existing runs matching actual simulation duration
@@ -122,7 +123,11 @@ def get_simulation_timeline(simulation_id: str, db: Optional[Session] = None) ->
             maxVelocityMs=round(tot_vel * min(1.0, ratio * 1.2), 2)
         ))
 
-    return TimelineSummarySchema(simulationId=simulation_id, timesteps=timesteps)
+    return TimelineSummarySchema(
+        simulationId=simulation_id,
+        timesteps=timesteps,
+        dataSource="demo"
+    )
 
 def get_flood_layers(simulation_id: str, timestep: Optional[int] = -1, db: Optional[Session] = None) -> Optional[List[FloodLayerSchema]]:
     """Retrieves MapLibre layer descriptors for simulation."""

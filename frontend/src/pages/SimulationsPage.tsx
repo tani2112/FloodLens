@@ -165,7 +165,13 @@ export const SimulationsPage: React.FC = () => {
                   <td>
                     <StatusBadge status={sim.status} />
                   </td>
-                  <td style={{ textTransform: 'capitalize', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>{sim.dataSource}</td>
+                  <td style={{ textTransform: 'capitalize', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>{sim.dataSource === 'simulated' ? 'FloodLens simulation'
+                    : sim.dataSource === 'demo' ? 'Demo / fallback data'
+                    : sim.dataSource === 'mock' ? 'Mock data'
+                    : sim.dataSource === 'observed' ? 'Observed measurements'
+                    : sim.dataSource === 'forecast' ? 'Forecast data'
+                    : sim.dataSource === 'live' ? 'Legacy source (unverified)'
+                    : 'Source not specified'}</td>
                   <td style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                     {sim.createdAt ? sim.createdAt.split('T')[0] : 'Today'}
                   </td>

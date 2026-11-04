@@ -160,7 +160,7 @@ export const apiClient = {
         scenarioId: scenId,
         modelLevel: 'level1',
         status: 'completed',
-        dataSource: 'live',
+        dataSource: 'demo',
         createdAt: new Date().toISOString()
       };
     }
@@ -187,7 +187,7 @@ export const apiClient = {
       scenarioId: payload.scenarioId,
       modelLevel: (payload.modelLevel || 'level1') as any,
       status: 'completed',
-      dataSource: 'live',
+      dataSource: 'demo',
       createdAt: new Date().toISOString()
     };
     mockSimulations.unshift(newSim);
@@ -250,7 +250,7 @@ export const apiClient = {
         populationExposed: isKosi ? 450000 : isRishi ? 2300 : 3860,
         buildingsAffected: isKosi ? 8500 : isRishi ? 45 : 84,
         roadsAffectedKm: isKosi ? 240.0 : isRishi ? 18.5 : 12.6,
-        dataSource: 'live'
+        dataSource: 'demo'
       };
     }
   },
@@ -261,6 +261,7 @@ export const apiClient = {
     } catch {
       return {
         simulationId: id,
+        dataSource: 'demo',
         timesteps: [
           { timestepIndex: 0, timeMin: 0, floodAreaKm2: 0, maxDepthM: 0, maxVelocityMs: 0 },
           { timestepIndex: 1, timeMin: 10, floodAreaKm2: 2.4, maxDepthM: 3.2, maxVelocityMs: 7.8 },
@@ -391,12 +392,12 @@ export const apiClient = {
         runA: {
           simulationId: simAId,
           modelLevel: 'level1',
-          result: { simulationId: simAId, floodAreaKm2: 42.3, maxDepthM: 9.2, maxVelocityMs: 8.6, arrivalTimeMin: 18, durationHr: 2.25, roadsAffectedKm: 12.6, dataSource: 'live' }
+          result: { simulationId: simAId, floodAreaKm2: 42.3, maxDepthM: 9.2, maxVelocityMs: 8.6, arrivalTimeMin: 18, durationHr: 2.25, roadsAffectedKm: 12.6, dataSource: 'demo' }
         },
         runB: {
           simulationId: simBId,
           modelLevel: 'level1',
-          result: { simulationId: simBId, floodAreaKm2: 35.8, maxDepthM: 6.4, maxVelocityMs: 5.2, arrivalTimeMin: 25, durationHr: 2.25, roadsAffectedKm: 8.4, dataSource: 'live' }
+          result: { simulationId: simBId, floodAreaKm2: 35.8, maxDepthM: 6.4, maxVelocityMs: 5.2, arrivalTimeMin: 25, durationHr: 2.25, roadsAffectedKm: 8.4, dataSource: 'demo' }
         },
         diff: { floodAreaKm2: 6.5, maxDepthM: 2.8, maxVelocityMs: 3.4 }
       };

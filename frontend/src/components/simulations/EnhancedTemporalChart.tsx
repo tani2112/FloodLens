@@ -99,6 +99,13 @@ export const EnhancedTemporalChart: React.FC<EnhancedTemporalChartProps> = ({
           <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.1rem' }}>
             Interactive time-series curves synchronized with map canvas and timeline cursor.
           </p>
+          <p style={{ fontSize: '0.78rem', marginTop: '0.45rem', color: timeline?.dataSource === 'demo' ? '#b45309' : 'var(--text-secondary)' }}>
+            {timeline?.dataSource === 'simulated'
+              ? '✓ FloodLens solver output'
+              : timeline?.dataSource === 'demo'
+                ? '⚠ Demonstration timeline — not actual solver output'
+                : 'Timeline source not specified'}
+          </p>
         </div>
 
         {/* Variable Selector Buttons */}

@@ -131,7 +131,7 @@ def create_and_run_simulation(data: SimulationCreateSchema, db: Optional[Session
         scenarioId=data.scenarioId,
         modelLevel=data.modelLevel,
         status="running",
-        dataSource="live",
+        dataSource="simulated",
         createdAt=created_at
     )
     _IN_MEMORY_SIMULATIONS[sim_id] = sim_schema
@@ -144,7 +144,7 @@ def create_and_run_simulation(data: SimulationCreateSchema, db: Optional[Session
             status="running",
             stage="Running Level 1 Hydrodynamic Engine",
             stage_percent=25.0,
-            data_source="live",
+            data_source="simulated",
             created_at=created_at
         )
         db.add(sim_model)
@@ -211,7 +211,7 @@ def create_and_run_simulation(data: SimulationCreateSchema, db: Optional[Session
                 roads_affected_km=float(meta_data.get("roads_affected_km", 0.0)),
                 mass_balance_error_percent=float(mb.get("mass_balance_error_percent", 0.0)),
                 execution_time_seconds=float(exec_time),
-                data_source="live"
+                data_source="simulated"
             )
             db.add(res_model)
 

@@ -39,7 +39,7 @@ class SimulationModel(Base):
     status = Column(String, nullable=False, default="pending")  # pending, running, completed, failed, cancelled
     stage = Column(String, nullable=False, default="Initializing")
     stage_percent = Column(Float, nullable=False, default=0.0)
-    data_source = Column(String, nullable=False, default="live")
+    data_source = Column(String, nullable=False, default="unknown")
     error_message = Column(Text, nullable=True)
     created_at = Column(String, default=lambda: datetime.datetime.now(datetime.timezone.utc).isoformat())
     completed_at = Column(String, nullable=True)
@@ -63,7 +63,7 @@ class SimulationResultModel(Base):
     roads_affected_km = Column(Float, nullable=False)
     mass_balance_error_percent = Column(Float, nullable=True)
     execution_time_seconds = Column(Float, nullable=True)
-    data_source = Column(String, nullable=False, default="live")
+    data_source = Column(String, nullable=False, default="unknown")
     created_at = Column(String, default=lambda: datetime.datetime.now(datetime.timezone.utc).isoformat())
 
     simulation = relationship("SimulationModel", back_populates="result")

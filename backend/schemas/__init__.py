@@ -52,7 +52,7 @@ class SimulationSchema(BaseModel):
     scenarioId: str
     modelLevel: str
     status: str = Field(..., example="completed", description="pending, running, completed, failed")
-    dataSource: str = "live"
+    dataSource: str = "unknown"
     createdAt: str
 
 class SimulationStageSchema(BaseModel):
@@ -78,7 +78,7 @@ class FloodResultSchema(BaseModel):
     roadsAffectedKm: float
     massBalanceErrorPercent: Optional[float] = 0.0
     executionTimeSeconds: Optional[float] = 0.0
-    dataSource: str = "live"
+    dataSource: str = "unknown"
 
 class TimestepSummarySchema(BaseModel):
     timestepIndex: int
@@ -90,6 +90,7 @@ class TimestepSummarySchema(BaseModel):
 class TimelineSummarySchema(BaseModel):
     simulationId: str
     timesteps: List[TimestepSummarySchema]
+    dataSource: str = "unknown"
 
 class FloodLayerLegendBinSchema(BaseModel):
     value: float

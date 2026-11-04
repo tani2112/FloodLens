@@ -763,6 +763,7 @@ export const FloodMap: React.FC<FloodMapProps> = ({
           } else {
             setTimeline({
               simulationId,
+              dataSource: 'demo',
               timesteps: activeMilestones.map((m, idx) => ({
                 timestepIndex: idx,
                 timeMin: idx * 15,
