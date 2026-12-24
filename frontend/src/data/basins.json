@@ -690,7 +690,8 @@
     ],
     "example": "NP-2026-08-26-001",
     "rows": 440,
-    "cols": 329
+    "cols": 329,
+    "sha256": "56dbd9e16989636093af46fd4cc496e8097008e7b8cddad48821425128561d45"
   },
   "UK": {
     "id": "rishiganga-uttarakhand-2021",
@@ -1553,7 +1554,8 @@
     ],
     "example": "UK-2021-02-07-001",
     "rows": 278,
-    "cols": 356
+    "cols": 356,
+    "sha256": "8bec87baa9c92a8f20c4d3f41dd28fe88fe8838a0125f62d609a797598b92222"
   },
   "LD": {
     "id": "phuktal-zanskar-2015",
@@ -2351,7 +2353,7 @@
       },
       {
         "minute": 20,
-        "label": "15M m\u00b3 barrier lake formation",
+        "label": "15M m³ barrier lake formation",
         "depth": 18.5,
         "velocity": 1.2,
         "area": 3.5,
@@ -2416,7 +2418,8 @@
     ],
     "example": "LD-2015-03-15-001",
     "rows": 356,
-    "cols": 404
+    "cols": 404,
+    "sha256": "d4d6e6edd498e78adc57bf84eb53aff20e73620638581c5e4ae95868f92fd31b"
   },
   "WP": {
     "id": "wapriyang-2021",
@@ -3110,7 +3113,8 @@
     ],
     "example": "WP-2021-11-12-001",
     "rows": 348,
-    "cols": 330
+    "cols": 330,
+    "sha256": "42de36cd46cfc70e54e34100d6b8e92f1c5c84c4793f0380716d245b11f0b71b"
   },
   "KS": {
     "id": "kosi-2008",
@@ -3813,7 +3817,8 @@
     ],
     "example": "KS-2008-08-18-001",
     "rows": 438,
-    "cols": 283
+    "cols": 283,
+    "sha256": "2e2672f72b7918b6b1e23c407c2d40e0196ca7f4a3a9d4284f0e938f6f89165c"
   },
   "IN": {
     "id": "idukki-canonical",
@@ -3932,6 +3937,7 @@
     "frames": [],
     "example": "",
     "rows": 385,
-    "cols": 253
+    "cols": 253,
+    "sha256": "da8d7b2d583e81d5f41b32bba64d91da4f63a9228e0f7640e3463663c593e462"
   }
 }

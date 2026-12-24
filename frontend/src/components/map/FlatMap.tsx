@@ -1,3 +1,4 @@
+import { siteAt } from '../../data/model';
 import { useEffect, useState, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -60,7 +61,7 @@ export default function FlatMap(props: MapProps) {
     if (layers.river) L.polyline(b.route.map(ll), { color: '#61c6f8', weight: 3 }).addTo(g);
     if (layers.flood)
       L.geoJSON(colored(props), {
-        style: (f) => ({ fillColor: f?.properties.color, fillOpacity: 0.88, stroke: false }),
+        style: (f) => ({ fillColor: f?.properties.color, fillOpacity: props.opacity, stroke: false }),
         onEachFeature: (f, l) => {
           l.on('click', (e) => {
             L.DomEvent.stopPropagation(e);
@@ -71,11 +72,12 @@ export default function FlatMap(props: MapProps) {
           });
         },
       }).addTo(g);
-    for (let i = -1; i < run.places.length; i++) {
-      if (i < 0 ? !layers.source : !layers.settlements) continue;
+    for (let i = -1; i < run.places.length + (run.facilities?.length ?? 0); i++) {
+      if (i < 0 ? !layers.source : i >= run.places.length ? !layers.infrastructure : !layers.settlements)
+        continue;
       const el = marker(run, i, () => latest.current.onSelect(i));
       if (i === props.selected) el.classList.add('selected');
-      L.marker(ll(run.places[i]?.coords ?? b.route[0]), {
+      L.marker(ll(siteAt(run, i)?.coords ?? b.route[0]), {
         icon: L.divIcon({ html: el, className: '', iconSize: [16, 16] }),
       }).addTo(g);
     }
@@ -87,6 +89,6 @@ export default function FlatMap(props: MapProps) {
     return () => {
       g.remove();
     };
-  }, [map, props.data, layers, props.points, props.selected, props.variable, tool]);
+  }, [map, props.data, props.opacity, layers, props.points, props.selected, props.variable, tool]);
   return <div className={'map-canvas ' + base} ref={ref} />;
 }

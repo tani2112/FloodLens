@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
+  PanelRight,
+  Box,
   ArrowRight,
   ArrowUpRight,
   Check,
@@ -154,8 +156,19 @@ export function WorkspaceMap({
   initial?: Variable;
 }) {
   const [selected, set] = useState(-2);
+  const [show, toggle] = useState(true);
   return (
-    <div className="map-grid">
+    <div className={'map-grid workspace-map' + (show ? '' : ' expanded')}>
+      <div className="map-actions row">
+        <Link className="btn" to={pathFor(run.id, 'twin') + '?t=' + index}>
+          <Box />
+          3D view
+        </Link>
+        <button className="btn" aria-expanded={show} onClick={() => toggle(!show)}>
+          <PanelRight />
+          {show ? 'Hide' : 'Show'} risk
+        </button>
+      </div>
       <FloodMap
         run={run}
         index={index}
@@ -164,7 +177,7 @@ export function WorkspaceMap({
         onSelect={set}
         initial={initial}
       />
-      <RiskList run={run} selected={selected} choose={set} />
+      {show && <RiskList run={run} selected={selected} choose={set} />}
     </div>
   );
 }

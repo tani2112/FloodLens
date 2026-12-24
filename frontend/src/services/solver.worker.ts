@@ -1,4 +1,14 @@
-import { basins, discharge, type Cell, type Draft, type Frame, type Place } from '../data/model';
+import method from '../data/method.json';
+import { loadElevation } from './terrain';
+import {
+  basins,
+  discharge,
+  type Cell,
+  type Draft,
+  type Frame,
+  type Metric,
+  type Place,
+} from '../data/model';
 
 // Same four-neighbour flux cap and Manning velocity proxy as the Level 1 API.
 // Retain sparse wet cells so long runs fit into browser storage.
@@ -10,10 +20,7 @@ async function solve(draft: Draft) {
     cell,
     bounds: [w, s, e, n],
   } = basin;
-  const response = await fetch('/terrain/' + basin.key + '.bin');
-  const z = new Int16Array(await response.arrayBuffer());
-  if (!response.ok || z.length !== cols * rows)
-    throw new Error('The elevation grid could not be loaded. Please retry.');
+  const z = await loadElevation(basin);
   const ix = ([x, y]: number[]) =>
     Math.floor(((n - y) / (n - s)) * rows) * cols + Math.floor(((x - w) / (e - w)) * cols);
   const source = ix(basin.route[0]);
@@ -29,46 +36,81 @@ async function solve(draft: Draft) {
     speed = new Float64Array(size),
     arrival = new Float64Array(size).fill(-1);
   const sites: Place[] = basin.places.map((v) => ({ ...v, depth: 0, arrival: null }));
-  const frames: Frame[] = [],
-    cells: Cell[][] = [];
+  const maxima = new Float64Array(size),
+    maxSpeed = new Float64Array(size),
+    firstWet = new Float64Array(size).fill(-1);
   const active = new Set([source]);
-  let added = 0,
-    time = 0,
-    inflow = 0;
-  function record() {
-    const grid: Cell[] = [];
-    let maxD = 0,
-      maxV = 0;
+  type Snapshot = { frame: Frame; grid: Cell[] };
+  const regular: Snapshot[] = [],
+    peaks: Partial<Record<Metric, Snapshot>> = {};
+  const values = { area: 0, depth: 0, velocity: 0, discharge: 0 };
+  const peakMinutes: Record<Metric, number | null> = {
+    area: null,
+    depth: null,
+    velocity: null,
+    discharge: null,
+  };
+  let time = 0,
+    added = 0,
+    inflow = 0,
+    steps = 0,
+    covered = 0;
+  function observe() {
+    let peakDepth = 0,
+      peakVelocity = 0,
+      count = 0;
     for (const i of active) {
-      if (depth[i] < 0.1) continue;
-      grid.push([i, depth[i], speed[i], arrival[i]]);
-      maxD = Math.max(maxD, depth[i]);
-      maxV = Math.max(maxV, speed[i]);
+      const h = depth[i];
+      if (h >= method.arrivalThresholdM && arrival[i] < 0) arrival[i] = time / 60;
+      maxima[i] = Math.max(maxima[i], h);
+      if (h < method.extentThresholdM) continue;
+      if (firstWet[i] < 0) {
+        covered++;
+        firstWet[i] = time / 60;
+      }
+      count++;
+      maxSpeed[i] = Math.max(maxSpeed[i], speed[i]);
+      peakDepth = Math.max(peakDepth, h);
+      peakVelocity = Math.max(peakVelocity, speed[i]);
     }
-    for (const site of sites) {
-      const id = ix(site.coords);
-      for (let r = -2; r <= 2; r++)
-        for (let c = -2; c <= 2; c++) {
-          const j = id + r * cols + c;
-          site.depth = Math.max(site.depth, depth[j]);
-          if (arrival[j] >= 0) site.arrival = Math.min(site.arrival ?? Infinity, arrival[j]);
-        }
-    }
-    frames.push({
-      minute: time / 60,
-      depth: maxD,
-      velocity: maxV,
-      area: (grid.length * area) / 1e6,
+    const stats = {
+      depth: peakDepth,
+      velocity: peakVelocity,
+      area: (count * area) / 1e6,
       discharge: inflow,
-    });
-    cells.push(grid);
+    };
+    const improved = (Object.keys(stats) as Metric[]).filter((k) => stats[k] > values[k]);
+    const save = time >= (end * regular.length) / method.outputIntervals - 1e-8 || time >= end;
+    if (!save && !improved.length) return;
+    const grid: Cell[] = [];
+    for (const i of active)
+      if (depth[i] >= method.extentThresholdM) grid.push([i, depth[i], speed[i], arrival[i]]);
+    const shot = { frame: { minute: time / 60, ...stats }, grid };
+    if (save) {
+      regular.push(shot);
+      self.postMessage({ progress: Math.round((time / end) * 100) });
+    }
+    for (const k of improved) {
+      peaks[k] = shot;
+      values[k] = stats[k];
+      peakMinutes[k] = time / 60;
+    }
   }
-  record();
+  observe();
+  const series = draft.release?.points;
+  let pointer = 1;
+  if (series && series.at(-1)![0] < end - 1e-6) throw Error('Release data ends before simulation time.');
   const start = performance.now();
   while (time < end) {
-    const dt = Math.min(5, end - time);
-    const rate = time > 2 * tPeak ? 0 : q * (time <= tPeak ? time / tPeak : Math.exp(1 - time / tPeak));
-    inflow = Math.min(rate, (volume - added) / dt);
+    const dt = Math.min(p.timeStepSeconds, end - time);
+    let rate = time > 2 * tPeak ? 0 : q * (time <= tPeak ? time / tPeak : Math.exp(1 - time / tPeak));
+    if (series) {
+      while (pointer < series.length - 1 && series[pointer][0] < time) pointer++;
+      const [a, u] = series[pointer - 1],
+        [b, v] = series[pointer];
+      rate = u + ((v - u) * (time - a)) / (b - a);
+    }
+    inflow = Math.max(0, Math.min(rate, (volume - added) / dt));
     added += inflow * dt;
     depth[source] += (inflow * dt) / area;
     // Accumulate transfers first. No neighbour can use incoming water in the same step.
@@ -96,19 +138,65 @@ async function solve(draft: Draft) {
     for (const i of active) {
       depth[i] += delta[i];
       delta[i] = 0;
-      if (depth[i] >= 0.05 && arrival[i] < 0) arrival[i] = time / 60;
     }
     time += dt;
-    if (time >= (end * frames.length) / 24 || time >= end) {
-      record();
-      self.postMessage({ progress: Math.round((time / end) * 100) });
-    }
+    steps++;
+    observe();
   }
+  for (const site of sites) {
+    const id = ix(site.coords),
+      row = Math.floor(id / cols),
+      col = id % cols;
+    site.velocity = 0;
+    site.firstExposure = null;
+    for (let r = Math.max(0, row - 2); r <= Math.min(rows - 1, row + 2); r++)
+      for (let c = Math.max(0, col - 2); c <= Math.min(cols - 1, col + 2); c++) {
+        const j = r * cols + c;
+        site.depth = Math.max(site.depth, maxima[j]);
+        site.velocity = Math.max(site.velocity, maxSpeed[j]);
+        if (arrival[j] >= 0) site.arrival = Math.min(site.arrival ?? Infinity, arrival[j]);
+        if (firstWet[j] >= 0) site.firstExposure = Math.min(site.firstExposure ?? Infinity, firstWet[j]);
+      }
+  }
+  const facilities = (draft.facilities ?? []).map((a) => {
+    const i = ix(a.coords);
+    return { ...a, depth: maxima[i], velocity: maxSpeed[i], arrival: arrival[i] >= 0 ? arrival[i] : null };
+  });
+  const shots = [...new Set([...regular, ...Object.values(peaks)])].sort(
+    (a, b) => a.frame.minute - b.frame.minute
+  );
+  const frames = shots.map((s) => s.frame),
+    cells = shots.map((s) => s.grid);
+  const analysis = {
+    ...method,
+    forcing: series ? 'release CSV' : 'breach estimate',
+    timeStepSeconds: p.timeStepSeconds,
+    peaks: values,
+    peakMinutes,
+    steps,
+    cumulativeAreaKm2: (covered * area) / 1e6,
+    finalAreaKm2: frames.at(-1)!.area,
+    crs: 'EPSG:4326',
+    sourceCell: [Math.floor(source / cols), source % cols],
+    cellSizeM: cell,
+    bounds: basin.bounds,
+    transform: [(e - w) / cols, 0, w, 0, (s - n) / rows, n],
+    dataset: {
+      id: basin.id,
+      sha256: basin.sha256,
+      source: 'Mapzen Terrain Tiles',
+      rows,
+      cols,
+      acquisitionDate: null,
+    },
+  };
   const total = depth.reduce((sum, h) => sum + h, 0) * area;
   return {
+    analysis,
     frames,
     cells,
     places: sites,
+    facilities,
     balance: (100 * Math.abs(added - total)) / Math.max(1, added),
     seconds: (performance.now() - start) / 1000,
   };

@@ -7,7 +7,14 @@ export const basins: Basin[] = Object.values(catalog);
 export const nepal = catalog.NP;
 export const examples = basins.filter((b) => b.example);
 export type Point = number[];
-export type Place = { name: string; coords: Point; depth: number; arrival: number | null };
+export type Place = {
+  name: string;
+  coords: Point;
+  depth: number;
+  velocity?: number;
+  firstExposure?: number | null;
+  arrival: number | null;
+};
 export type Frame = {
   minute: number;
   label?: string;
@@ -28,6 +35,7 @@ export const kinds = {
 };
 export type Kind = keyof typeof kinds;
 export const initial = {
+  timeStepSeconds: 5,
   initialWaterLevelM: 38,
   reservoirVolumeMm3: 14.6,
   breachWidthM: 85,
@@ -36,7 +44,17 @@ export const initial = {
   roughnessCoefficient: 0.035,
 };
 export type Parameters = typeof initial;
-export type Draft = { basin: string; type: Kind; parameters: Parameters; mode: 'local' | 'server' };
+export type Release = { name: string; points: [number, number][] };
+export type Facility = { coords: Point; name: string; category: string };
+export type Draft = {
+  facilities?: Facility[];
+  release?: Release;
+  projectId?: string;
+  basin: string;
+  type: Kind;
+  parameters: Parameters;
+  mode: 'local' | 'server';
+};
 export type RecordInfo = {
   id: string;
   basin: Basin;
@@ -45,10 +63,35 @@ export type RecordInfo = {
   source: 'Example' | 'Browser' | 'Server';
   status: string;
   parameters?: Parameters;
+  release?: Release;
+};
+export type Analysis = {
+  version: string;
+  model: string;
+  timeStepSeconds: number;
+  extentThresholdM: number;
+  arrivalThresholdM: number;
+  peaks: Record<Metric, number>;
+  peakMinutes: Record<Metric, number | null>;
+  steps: number;
+  cumulativeAreaKm2: number;
+  finalAreaKm2: number;
+  crs: string;
+  cellSizeM: number;
+  dataset: {
+    id: string;
+    sha256: string;
+    source: string;
+    rows: number;
+    cols: number;
+    acquisitionDate: string | null;
+  };
 };
 export type Run = RecordInfo & {
+  analysis?: Analysis;
   frames: Frame[];
   places: Place[];
+  facilities?: (Facility & Place)[];
   balance?: number;
   seconds?: number;
   cells?: Cell[][];
@@ -75,8 +118,11 @@ export function fmt(value: number | null, digits = 1) {
     : value.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits });
 }
 export function clock(min: number) {
-  const n = Math.round(min);
-  return [Math.floor(n / 60), n % 60].map((v) => String(v).padStart(2, '0')).join(':');
+  const seconds = Math.round(min * 60),
+    n = Math.floor(seconds / 60);
+  return [Math.floor(n / 60), n % 60, ...(seconds % 60 ? [seconds % 60] : [])]
+    .map((v) => String(v).padStart(2, '0'))
+    .join(':');
 }
 export const risk = (p: Place) =>
   p.depth < 0.1
@@ -131,4 +177,8 @@ export const maxValue = (run: Run, key: Variable) =>
 export function shade(run: Run, key: Variable, num: number) {
   const ramp = palette[key];
   return ramp[Math.max(0, Math.min(ramp.length - 1, Math.floor((num / maxValue(run, key)) * ramp.length)))];
+}
+
+export function siteAt(run: Run, index: number) {
+  return run.places[index] ?? run.facilities?.[index - run.places.length];
 }

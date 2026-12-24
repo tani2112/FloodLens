@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from 'motion/react';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertCircle, LoaderCircle, X } from 'lucide-react';
@@ -83,6 +84,7 @@ export function Modal({
   close: () => void;
   children: ReactNode;
 }) {
+  const reduce = useReducedMotion();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
@@ -98,7 +100,12 @@ export function Modal({
         if (e.target === ref.current) close();
       }}
     >
-      <div className="modal-content">
+      <motion.div
+        className="modal-content"
+        initial={reduce ? false : { opacity: 0, y: 5 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.14 }}
+      >
         <div className="between">
           <h2>{title}</h2>
           <IconButton label="Close" onClick={close}>
@@ -106,7 +113,7 @@ export function Modal({
           </IconButton>
         </div>
         {children}
-      </div>
+      </motion.div>
     </dialog>
   );
 }

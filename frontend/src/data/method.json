@@ -1,0 +1,16 @@
+{
+  "version": "level1-1.1",
+  "model": "Level 1 diffusive wave",
+  "arrivalThresholdM": 0.05,
+  "extentThresholdM": 0.1,
+  "timeStepSeconds": 5,
+  "outputIntervals": 24,
+  "units": {
+    "depth": "m",
+    "velocity": "m/s",
+    "area": "km²",
+    "discharge": "m³/s",
+    "arrival": "min",
+    "minute": "min"
+  }
+}

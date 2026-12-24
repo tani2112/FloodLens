@@ -3,21 +3,25 @@ FloodLens API v1 Router Aggregator
 Combines all v1 domain routers under the /api/v1 prefix.
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+
 from backend.routers.v1 import (
-    study_areas,
+    accounts,
+    comparison,
+    exports,
+    exposure,
+    layers,
+    results,
     scenarios,
     simulations,
-    results,
-    layers,
-    exposure,
-    warnings,
-    comparison,
+    study_areas,
     validation,
-    exports
+    warnings,
 )
+from backend.services.access import guard
 
-v1_router = APIRouter(prefix="/v1")
+v1_router = APIRouter(prefix="/v1", dependencies=[Depends(guard)])
+v1_router.include_router(accounts.router)
 
 v1_router.include_router(study_areas.router)
 v1_router.include_router(scenarios.router)

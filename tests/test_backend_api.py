@@ -5,9 +5,8 @@ layers, exposure tables, warning decision-support alerts, safe file access, erro
 and planned model rejection.
 """
 
-import json
-import os
 import unittest
+
 from fastapi.testclient import TestClient
 
 from backend.main import app
@@ -16,7 +15,6 @@ client = TestClient(app)
 
 
 class TestBackendAPI(unittest.TestCase):
-
     def test_01_get_study_areas(self):
         response = client.get("/api/v1/study-areas")
         self.assertEqual(response.status_code, 200)
@@ -53,8 +51,8 @@ class TestBackendAPI(unittest.TestCase):
                 "reservoirVolumeMm3": 12.0,
                 "breachWidthM": 120.0,
                 "breachFormationTimeMin": 25.0,
-                "simulationDurationHr": 1.0
-            }
+                "simulationDurationHr": 1.0,
+            },
         }
         response = client.post("/api/v1/scenarios", json=payload)
         self.assertEqual(response.status_code, 201)
@@ -63,34 +61,32 @@ class TestBackendAPI(unittest.TestCase):
         self.assertEqual(data["type"], "dam_break")
 
     def test_06_reject_invalid_scenario_type(self):
-        payload = {
-            "studyAreaId": "idukki-canonical",
-            "type": "invalid_scenario_type",
-            "parameters": {}
-        }
+        payload = {"studyAreaId": "idukki-canonical", "type": "invalid_scenario_type", "parameters": {}}
         response = client.post("/api/v1/scenarios", json=payload)
         self.assertEqual(response.status_code, 400)
 
     def test_07_simulation_orchestration_and_status(self):
         # 1. Create Scenario
-        scen_resp = client.post("/api/v1/scenarios", json={
-            "studyAreaId": "idukki-canonical",
-            "type": "dam_break",
-            "parameters": {
-                "initialWaterLevelM": 40.0,
-                "reservoirVolumeMm3": 5.0,
-                "breachWidthM": 80.0,
-                "breachFormationTimeMin": 20.0,
-                "simulationDurationHr": 0.5
-            }
-        })
+        scen_resp = client.post(
+            "/api/v1/scenarios",
+            json={
+                "studyAreaId": "idukki-canonical",
+                "type": "dam_break",
+                "parameters": {
+                    "initialWaterLevelM": 40.0,
+                    "reservoirVolumeMm3": 5.0,
+                    "breachWidthM": 80.0,
+                    "breachFormationTimeMin": 20.0,
+                    "simulationDurationHr": 0.5,
+                },
+            },
+        )
         scen_id = scen_resp.json()["id"]
 
         # 2. Trigger Level 1 Simulation
-        sim_resp = client.post("/api/v1/simulations", json={
-            "scenarioId": scen_id,
-            "modelLevel": "level1"
-        })
+        sim_resp = client.post(
+            "/api/v1/simulations", json={"scenarioId": scen_id, "modelLevel": "level1"}
+        )
         self.assertEqual(sim_resp.status_code, 201)
         sim_data = sim_resp.json()
         sim_id = sim_data["id"]
@@ -128,10 +124,9 @@ class TestBackendAPI(unittest.TestCase):
         self.assertEqual(file_resp.status_code, 200)
 
     def test_08_planned_model_returns_501(self):
-        response = client.post("/api/v1/simulations", json={
-            "scenarioId": "scen-idukki-default",
-            "modelLevel": "level2"
-        })
+        response = client.post(
+            "/api/v1/simulations", json={"scenarioId": "scen-idukki-default", "modelLevel": "level2"}
+        )
         self.assertEqual(response.status_code, 501)
         self.assertIn("planned/adapter-only", response.json()["detail"].lower())
 
@@ -156,12 +151,11 @@ class TestBackendAPI(unittest.TestCase):
         data = timeline_resp.json()
         self.assertEqual(data["simulationId"], "sim-level1-default")
         self.assertIsInstance(data["timesteps"], list)
-        self.assertGreater(len(data["timesteps"]), 0)
-        first_ts = data["timesteps"][0]
-        self.assertIn("timeMin", first_ts)
-        self.assertIn("floodAreaKm2", first_ts)
-        self.assertIn("maxDepthM", first_ts)
-        self.assertIn("maxVelocityMs", first_ts)
+        self.assertEqual(data["timesteps"], [])
+        self.assertEqual(data["status"], "unavailable")
+        validation = client.get("/api/v1/validation/sim-level1-default").json()
+        self.assertEqual(validation["status"], "unavailable")
+        self.assertIsNone(validation["iou"])
 
 
 if __name__ == "__main__":

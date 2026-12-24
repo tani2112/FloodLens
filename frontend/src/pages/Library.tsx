@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { serverPage } from '../services/api/client';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowRight, ArrowRightLeft, GitCompareArrows, RefreshCw, MapPin, Plus } from 'lucide-react';
 import { useWorkspace, pathFor, useRun, IconButton, Source } from '../components/common/ui';
@@ -18,15 +19,50 @@ import {
 } from '../data/model';
 import { FloodMap } from '../components/map/FloodMap';
 export function SimulationsPage() {
+  const [params] = useSearchParams();
+  const project = params.get('project') || '';
   const { runs, connected, refresh, error } = useWorkspace();
   const [search, set] = useState(''),
     [status, filter] = useState(''),
     [sort, order] = useState('Newest'),
     [source, choose] = useState('');
-  const rows = runs
+  const [page, go] = useState(1),
+    [size, limit] = useState(10);
+  const [remote, update] = useState<Awaited<ReturnType<typeof serverPage>>>();
+  const [failure, fail] = useState('');
+  const server = connected && (!!project || !source || source === 'Server');
+  useEffect(() => go(1), [search, status, sort, source, size]);
+  useEffect(() => {
+    let active = true;
+    fail('');
+    update(undefined);
+    if (!server) return;
+    const timer = setTimeout(
+      () =>
+        serverPage(page, size, search, status, sort, project)
+          .then((r) => {
+            if (!active) return;
+            if (page > Math.max(1, r.pages)) {
+              go(Math.max(1, r.pages));
+              return;
+            }
+            update(r);
+          })
+          .catch((e) => {
+            if (active) fail(e.message);
+          }),
+      160
+    );
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [page, size, server, search, status, sort, runs, project]);
+  const local = runs
+    .filter((r) => r.source !== 'Server')
     .filter(
       (r) =>
-        (!source || r.source === source) &&
+        (!source || source === 'Device' || r.source === source) &&
         (!status || r.status === status) &&
         [r.basin.name, r.id, r.event, r.basin.location]
           .join(' ')
@@ -36,22 +72,29 @@ export function SimulationsPage() {
     .sort((a, b) =>
       sort === 'ID'
         ? a.id.localeCompare(b.id)
-        : (sort === 'Newest' ? -1 : 1) * a.created.localeCompare(b.created)
+        : (sort === 'Newest' ? -1 : 1) * a.created.localeCompare(b.created) || a.id.localeCompare(b.id)
     );
+  const total = server ? (remote?.total ?? 0) : local.length,
+    pages = Math.ceil(total / size);
+  const active = Math.min(page, Math.max(1, pages));
+  const rows = server ? (remote?.items ?? []) : local.slice((active - 1) * size, active * size);
+  const start = Math.max(1, Math.min(active - 2, pages - 4));
   return (
     <div className="stack">
       <div className="between">
         <div>
-          <h1>Simulations</h1>
+          <h1>{project ? 'Project simulations' : 'Simulations'}</h1>
+          {project && <Link to="/projects">Back to projects</Link>}
           <p>
-            {runs.length} runs · {connected ? 'Server connected' : 'Browser storage and examples'}
+            {server && !remote ? 'Server history' : total + ' runs'} ·{' '}
+            {server ? 'Server connected' : 'Browser storage and examples'}
           </p>
         </div>
         <div className="row">
           <IconButton label="Refresh simulations" onClick={refresh}>
             <RefreshCw />
           </IconButton>
-          <Link to={newPath} className="btn">
+          <Link to={newPath + (project ? '?project=' + encodeURIComponent(project) : '')} className="btn">
             <Plus />
             New simulation
           </Link>
@@ -68,13 +111,18 @@ export function SimulationsPage() {
         />
         <select aria-label="Run status" value={status} onChange={(e) => filter(e.target.value)}>
           <option value="">All statuses</option>
-          {['completed', 'pending', 'running', 'failed'].map((k) => (
+          {['completed', 'pending', 'running', 'failed', 'cancelled'].map((k) => (
             <option key={k}>{k}</option>
           ))}
         </select>
-        <select aria-label="Data source" value={source} onChange={(e) => choose(e.target.value)}>
-          <option value="">All sources</option>
-          {['Browser', 'Server', 'Example'].map((k) => (
+        <select
+          disabled={!!project}
+          aria-label="Data source"
+          value={source}
+          onChange={(e) => choose(e.target.value)}
+        >
+          <option value="">{connected ? 'Server' : 'On this device'}</option>
+          {(connected ? ['Device', 'Browser', 'Example'] : ['Browser', 'Example']).map((k) => (
             <option key={k}>{k}</option>
           ))}
         </select>
@@ -132,7 +180,54 @@ export function SimulationsPage() {
             </div>
           );
         })}
-        {!rows.length && <div className="empty">No runs match these filters.</div>}
+        {failure ? (
+          <div className="empty" role="alert">
+            {failure}
+          </div>
+        ) : server && !remote ? (
+          <div role="status" className="empty">
+            Loading history…
+          </div>
+        ) : (
+          !rows.length && <div className="empty">No runs match these filters.</div>
+        )}
+      </div>
+      <div className="between pagination">
+        <label className="row">
+          Rows
+          <select value={size} onChange={(e) => limit(+e.target.value)}>
+            {[5, 10, 20, 50].map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        </label>
+        {pages > 0 && (
+          <div className="row">
+            <button disabled={active === 1} onClick={() => go(1)}>
+              First
+            </button>
+            <button disabled={active === 1} onClick={() => go(active - 1)}>
+              Previous
+            </button>
+            {Array.from({ length: Math.min(5, pages) }, (_, i) => i + start).map((n) => (
+              <button key={n} aria-current={active === n ? 'page' : undefined} onClick={() => go(n)}>
+                {n}
+              </button>
+            ))}
+            <button disabled={active === pages} onClick={() => go(active + 1)}>
+              Next
+            </button>
+            <button disabled={active === pages} onClick={() => go(pages)}>
+              Last
+            </button>
+          </div>
+        )}
+        <small>
+          {total
+            ? (active - 1) * size + 1 + '–' + Math.min(active * size, total) + ' of ' + total + ' · '
+            : ''}
+          {pages} pages
+        </small>
       </div>
     </div>
   );
@@ -195,9 +290,10 @@ export function ComparisonPage() {
   const [params] = useSearchParams();
   const { runs } = useWorkspace(),
     navigate = useNavigate();
-  const options = runs.filter((s) => s.status === 'completed');
+  const options = runs.filter((s) => s.status === 'completed').map((r) => ({ id: r.id, title: label(r) }));
   const [a, setA] = useState(idA || params.get('runA') || nepal.example);
   const [b, setB] = useState(idB || params.get('runB') || '');
+  for (const id of [a, b]) if (id && !options.some((s) => s.id === id)) options.push({ id, title: id });
   const second = (b && b !== a ? b : options.find((s) => s.id !== a)?.id) || '';
   return (
     <div className="stack">
@@ -208,7 +304,7 @@ export function ComparisonPage() {
           <select value={a} onChange={(e) => setA(e.target.value)}>
             {options.map((s) => (
               <option key={s.id} value={s.id}>
-                {label(s)}
+                {s.title}
               </option>
             ))}
           </select>
@@ -229,7 +325,7 @@ export function ComparisonPage() {
               .filter((s) => s.id !== a)
               .map((s) => (
                 <option key={s.id} value={s.id}>
-                  {label(s)}
+                  {s.title}
                 </option>
               ))}
           </select>
@@ -262,19 +358,26 @@ function Difference({ a, b }: { a: string; b: string }) {
   if (!right.run) return right.state;
   const l = left.run,
     r = right.run;
-  const values: [string, (x: Run) => number][] = (Object.keys(metrics) as Metric[]).map((k) => [
-    metrics[k].title + ' (' + metrics[k].unit + ')',
-    (x) => peak(x, k),
-  ]);
+  const values: [string, (x: Run) => number][] = (Object.keys(metrics) as Metric[])
+    .filter((k) => k !== 'discharge' || (l.frames[0].discharge !== null && r.frames[0].discharge !== null))
+    .map((k) => [metrics[k].title + ' (' + metrics[k].unit + ')', (x) => peak(x, k)]);
   values.push(
     ['Settlements exposed', (x) => x.places.filter((p) => risk(p) !== 'None').length],
     ['Critical risk', (x) => x.places.filter((p) => risk(p) === 'Critical').length],
     ['Duration (min)', (x) => x.frames.at(-1)!.minute]
   );
+  values.push(['Final area (km²)', (x) => x.frames.at(-1)!.area]);
+  if (l.analysis && r.analysis) values.push(['Ever inundated (km²)', (x) => x.analysis!.cumulativeAreaKm2]);
   if (l.roads?.totalNetworkLengthKm && r.roads?.totalNetworkLengthKm)
     values.push(['Roads affected (km)', (x) => x.roads!.affectedRoadsLengthKm]);
   return (
     <>
+      {(l.basin.key !== r.basin.key || l.source === 'Example' || r.source === 'Example') && (
+        <p className="notice">
+          These runs include different basins or illustrative samples. Differences cannot be attributed to
+          breach conditions alone.
+        </p>
+      )}
       <div className="panel table-scroll">
         <table>
           <thead>
@@ -364,8 +467,8 @@ export function Resources({ cases }: { cases?: boolean }) {
         </p>
         <p>
           Depths from 0.1 m are counted as exposed. Risk rises at 0.3 m, 1 m and 2.5 m. Water reaching 1 m
-          with arrival under 15 minutes also triggers critical risk. Sample infrastructure and validation
-          figures are illustrative. Use official sources for safety decisions.
+          with arrival under 15 minutes also triggers critical risk. Sample infrastructure is illustrative.
+          A validation score requires a time-matched mask. Use official sources for safety decisions.
         </p>
         <h2>Terrain and maps</h2>
         <p>

@@ -1,3 +1,4 @@
+import { siteAt } from '../../data/model';
 import { colors, risk, shade, type Flood, type Point, type Run, type Variable } from '../../data/model';
 import { blank } from './geometry';
 
@@ -9,7 +10,13 @@ export const bases = {
   dark: 'Dark',
 };
 export type Base = keyof typeof bases;
-export const layersDefault = { flood: true, settlements: true, river: true, source: true };
+export const layersDefault = {
+  infrastructure: true,
+  flood: true,
+  settlements: true,
+  river: true,
+  source: true,
+};
 export type View = {
   zoom: (d: number) => void;
   reset: () => void;
@@ -20,6 +27,7 @@ export type MapProps = {
   run: Run;
   data: Flood;
   variable: Variable;
+  opacity: number;
   layers: typeof layersDefault;
   base: Base;
   points: Point[];
@@ -38,9 +46,10 @@ export const tiles = {
     'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
 };
 export function marker(run: Run, i: number, onSelect: () => void) {
-  const p = run.places[i];
+  const p = siteAt(run, i);
   const el = document.createElement('button');
   el.className = 'site-label ' + (i < 0 ? 'origin' : i % 2 ? 'right' : 'left');
+  if (i >= run.places.length) el.classList.add('facility');
   el.type = 'button';
   el.style.setProperty('--dot', p ? colors[risk(p)] : '#173456');
   el.ariaLabel = p?.name ?? run.basin.origin;

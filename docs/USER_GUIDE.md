@@ -42,3 +42,29 @@ Open **Export** after selecting the desired frame.
 | Print current view | Open the browser print dialog, including Save as PDF where supported |
 
 **Record replay** saves the animated map canvas as a WebM video. HTML controls, settlement labels and surrounding panels are outside the recording.
+
+## Appearance and 3D
+
+Use the monitor, sun or moon icon beside **New simulation**. **Light** and **Dark** override your device setting. **System** tracks it. The preference is saved in the current browser. Change the map base independently in **Layers**. The desktop sidebar collapses with the panel icon. On a phone open **Menu**.
+
+Select **3D view** on the map. Drag to orbit, right-drag to pan, and pinch or scroll to zoom. **Source** moves close to the release. **Basin** restores the full view. Click the terrain or flood for coordinates and values. **2D** returns to the same frame. You can also select the time of a peak in **Results**. Hours, minutes and optional seconds are shown on the clock.
+
+## Working with your inputs
+
+- On the scenario step, set the time step to 1–5 seconds. Optionally import a CSV with the header `time_s,discharge_m3s`. Use increasing seconds from zero to at least the simulation end, with nonnegative discharge. The maximum length is 5,000 rows. The reservoir volume still limits the total release.
+- Import up to 250 WGS 84 point features in a GeoJSON FeatureCollection. Each needs a name and category property. Coordinates must fall inside the selected basin. **Impact → Infrastructure** links each point to the map. Use authorised files only. Browser drafts use session storage. Choosing the server sends those inputs to the connected API.
+- **Data & exports** shows the run identifier, method, coverage and terrain digest. **Export** saves the current extent in GeoJSON, KML or a zipped shapefile with attributes. CSV contains the settlement report. JSON includes timeline or impact details. The print command uses your browser's PDF option.
+- On a connected API, use **Projects** to register. Store the recovery key securely. Choose **New project run** for private server storage. The owner can grant one faculty reviewer access and revoke it by clearing the username. Guest runs in development are public. Signed-in project data requires the connected server. Device-only runs stay in that browser profile.
+
+## Independent mask comparison
+
+Use **Validation** on a computed run. Choose a recorded frame, download the blank grid and supply the source, observation UTC and scenario start UTC. Only use a defensible real-world scenario start. The elapsed time must match the frame. The example replays cannot be scored. Cells with no coverage are excluded. Scores are ratios on comparable cells. A zero denominator yields a dash. The saved JSON contains the difference grid and its class legend.
+
+For a reviewed single-band categorical GeoTIFF, run the following with your own timestamps and paths. Water is 1, dry is 0, and NoData must be distinct.
+
+```sh
+python scripts/observation.py --basin IN --mask reviewed.tif \
+  --scenario-start "$SCENARIO_START_UTC" --observed-at "$OBSERVATION_UTC" --output mask.json
+```
+
+The optional Earth Engine branch requires the earthengine-api package and an authenticated project. Replace the mask and observation-time options with `--project "$PROJECT" --scene "$SENTINEL1_SCENE" --vv-db "$REVIEWED_THRESHOLD"`. It reads one specified Sentinel-1 GRD VV acquisition. Review acquisition latency, coverage, shadow, layover, vegetation, wind and permanent water. A radar threshold is a candidate water mask. It cannot establish flood causation or independently validate a prediction without review. This connection has not been verified against a live account.

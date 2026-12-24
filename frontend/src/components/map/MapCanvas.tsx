@@ -1,3 +1,4 @@
+import { siteAt } from '../../data/model';
 import './terrain';
 import { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import maplibregl, { type GeoJSONSource, type LngLatLike, type Map as GLMap } from 'maplibre-gl';
@@ -205,20 +206,22 @@ export default function MapCanvas(props: MapProps) {
       fitted.current = true;
     }
     (map.getSource('wet') as GeoJSONSource).setData(colored(props));
+    map.setPaintProperty('wet', 'fill-opacity', props.opacity);
     map.setLayoutProperty('wet', 'visibility', layers.flood ? 'visible' : 'none');
     map.setLayoutProperty('drainage', 'visibility', layers.river ? 'visible' : 'none');
     map.setLayoutProperty('river', 'visibility', layers.river ? 'visible' : 'none');
-  }, [map, data, layers, variable]);
+  }, [map, data, layers, variable, props.opacity]);
   useEffect(() => {
     if (!map) return;
     const markers: maplibregl.Marker[] = [];
-    for (let i = -1; i < run.places.length; i++) {
-      if (i === -1 ? !layers.source : !layers.settlements) continue;
+    for (let i = -1; i < run.places.length + (run.facilities?.length ?? 0); i++) {
+      if (i === -1 ? !layers.source : i >= run.places.length ? !layers.infrastructure : !layers.settlements)
+        continue;
       const el = marker(run, i, () => latest.current.onSelect(i));
       if (i === selected) el.classList.add('selected');
       markers.push(
         new maplibregl.Marker({ element: el })
-          .setLngLat((run.places[i]?.coords ?? b.route[0]) as LngLatLike)
+          .setLngLat((siteAt(run, i)?.coords ?? b.route[0]) as LngLatLike)
           .addTo(map)
       );
     }

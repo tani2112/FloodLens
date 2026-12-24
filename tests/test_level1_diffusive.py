@@ -6,14 +6,14 @@ flat-bed analytical benchmark, StandardGridResult contract, and determinism.
 
 import os
 import unittest
+
 import numpy as np
 
-from simulation.engine import StandardGridResult, GridMetadata
+from simulation.engine import StandardGridResult
 from simulation.level1_diffusive import Level1DiffusiveModel
 
 
 class TestLevel1DiffusiveModel(unittest.TestCase):
-
     def setUp(self):
         self.model = Level1DiffusiveModel()
         self.test_grid_size = 30
@@ -34,7 +34,7 @@ class TestLevel1DiffusiveModel(unittest.TestCase):
             "output_interval_min": 1.0,
             "roughness_coefficient": 0.03,
             "source_row": 15,
-            "source_col": 15
+            "source_col": 15,
         }
 
         result = self.model.run(scenario, dem_raster_path="")
@@ -73,7 +73,7 @@ class TestLevel1DiffusiveModel(unittest.TestCase):
             "simulation_duration_min": 3.0,
             "output_interval_min": 1.0,
             "source_row": 15,
-            "source_col": 15
+            "source_col": 15,
         }
 
         result_run1 = self.model.run(scenario, dem_raster_path="")
@@ -95,7 +95,7 @@ class TestLevel1DiffusiveModel(unittest.TestCase):
             "output_interval_min": 1.0,
             "arrival_threshold_m": 0.05,
             "source_row": 15,
-            "source_col": 15
+            "source_col": 15,
         }
 
         result = self.model.run(scenario, dem_raster_path="")
@@ -109,15 +109,22 @@ class TestLevel1DiffusiveModel(unittest.TestCase):
         self.assertTrue(np.isnan(arrival[0, 29]), "Distant uphill cell should remain NaN")
 
     def test_canonical_aoi_dem_simulation_run(self):
-        """Verifies execution against the prepared canonical DEM raster (data/processed/dem.tif)."""
-        dem_path = "data/processed/dem.tif"
-        if not os.path.exists(dem_path):
-            dem_path = "data/dem.tif"
+        """Verifies raster ingestion against a generated, tagged synthetic GeoTIFF fixture."""
+        import tempfile
+
+        from gis.dem_processor import generate_canonical_dem_raster
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        dem_path = os.path.join(temp.name, "synthetic.tif")
+        generate_canonical_dem_raster(dem_path, [76.8, 9.85, 77.1, 10.2])
 
         self.assertTrue(os.path.exists(dem_path), f"Canonical DEM not found at {dem_path}")
 
         scenario = {
             "simulation_id": "sim-idukki-l1-001",
+            "source_row": 585,
+            "source_col": 88,
             "initial_water_level_m": 50.0,
             "reservoir_volume_m3": 10000000.0,
             "breach_width_m": 100.0,
@@ -125,7 +132,7 @@ class TestLevel1DiffusiveModel(unittest.TestCase):
             "simulation_duration_min": 30.0,
             "output_interval_min": 5.0,
             "roughness_coefficient": 0.035,
-            "arrival_threshold_m": 0.05
+            "arrival_threshold_m": 0.05,
         }
 
         result = self.model.run(scenario, dem_raster_path=dem_path)

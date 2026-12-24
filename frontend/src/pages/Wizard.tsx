@@ -12,6 +12,8 @@ import {
   discharge,
 } from '../data/model';
 import { Modal, msg, pathFor, useWorkspace } from '../components/common/ui';
+import { readFacilities } from '../services/facilities';
+import { readRelease } from '../services/release';
 import { launch } from '../services/api/client';
 import { newPath } from '../components/layout/TopNav';
 const steps = ['study-area', 'scenario', 'model', 'review'];
@@ -22,6 +24,7 @@ const fields: [keyof Parameters, string, string, number, number, number][] = [
   ['breachWidthM', 'Breach width', 'm', 1, 5000, 1],
   ['breachFormationTimeMin', 'Breach formation time', 'min', 1, 720, 1],
   ['simulationDurationHr', 'Duration', 'hours', 0.05, 12, 0.05],
+  ['timeStepSeconds', 'Time step', 's', 1, 5, 1],
   ['roughnessCoefficient', 'Manning’s roughness', 'n', 0.005, 0.2, 0.001],
 ];
 export function ParametersList({ p }: { p: Parameters }) {
@@ -31,7 +34,7 @@ export function ParametersList({ p }: { p: Parameters }) {
         <div key={k} className="pair">
           <dt>{label}</dt>
           <dd>
-            {p[k]} {unit}
+            {p[k] ?? '—'} {unit}
           </dd>
         </div>
       ))}
@@ -48,7 +51,7 @@ function retrieve(): Draft {
       ['local', 'server'].includes(d.mode) &&
       basins.some((b) => b.key === d.basin)
     )
-      return d;
+      return { ...d, parameters: { ...initial, ...d.parameters } };
   } catch {}
   return { basin: 'NP', parameters: initial, mode: 'local', type: 'glof' };
 }
@@ -60,6 +63,9 @@ export function Wizard() {
   const [draft, set] = useState<Draft>(retrieve);
   const [confirm, setConfirm] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
+  const [facilityError, setFacilityError] = useState('');
+  const [fileError, badFile] = useState(''),
+    [loading, reading] = useState(false);
   const [error, setError] = useState('');
   const running = useRef(false),
     active = useRef(false);
@@ -71,16 +77,34 @@ export function Wizard() {
     };
   }, []);
   useEffect(() => {
+    if (idx === 0) {
+      const project = query.get('project') ?? undefined;
+      set((d) => ({ ...d, projectId: project, mode: project ? 'server' : d.mode }));
+    }
     const pick = basins.find((b) => b.id === query.get('studyAreaId'));
-    if (pick) set((d) => ({ ...d, basin: pick.key, type: pick.key === 'NP' ? 'glof' : 'dam_break' }));
-  }, [query]);
+    if (pick)
+      set((d) => ({
+        ...d,
+        facilities: pick.key === d.basin ? d.facilities : undefined,
+        basin: pick.key,
+        type: pick.key === 'NP' ? 'glof' : 'dam_break',
+      }));
+  }, [query, idx]);
   useEffect(() => {
-    sessionStorage.setItem(stored, JSON.stringify(draft));
+    try {
+      sessionStorage.setItem(stored, JSON.stringify(draft));
+    } catch {
+      /* Continue without draft persistence. */
+    }
   }, [draft]);
   const basin = basins.find((b) => b.key === draft.basin)!;
-  const update = (v: Partial<Draft>) => set((d) => ({ ...d, ...v }));
+  const update = (v: Partial<Draft>) =>
+    set((d) => ({ ...d, ...(v.basin && v.basin !== d.basin ? { facilities: undefined } : {}), ...v }));
   const p = draft.parameters;
-  const jump = (to: number) => '/simulations/new/' + steps[to];
+  const short = !!draft.release && draft.release.points.at(-1)![0] < p.simulationDurationHr * 3600 - 1e-6;
+  const blocked = !!facilityError || !!fileError || loading || short;
+  const jump = (to: number) =>
+    '/simulations/new/' + steps[to] + (draft.projectId ? '?project=' + draft.projectId : '');
   async function submit() {
     if (running.current) return;
     running.current = true;
@@ -125,6 +149,7 @@ export function Wizard() {
         key={step}
         onSubmit={(e) => {
           e.preventDefault();
+          if (idx > 0 && blocked) return;
           if (idx === 3) setConfirm(true);
           else navigate(jump(idx + 1));
         }}
@@ -160,7 +185,7 @@ export function Wizard() {
             <div>
               <h2>Configure the flood scenario</h2>
               <p>
-                {basin.name} · {basin.origin}
+                {basin.name} · {basin.origin} · {basin.cell} m DEM · {basin.rows} × {basin.cols} cells
               </p>
             </div>
             <label>
@@ -190,11 +215,111 @@ export function Wizard() {
                 </label>
               ))}
             </div>
+            <details open={!!draft.facilities?.length || !!facilityError}>
+              <summary>Infrastructure · optional GeoJSON</summary>
+              <p>
+                Upload 1–250 WGS 84 points in a FeatureCollection. Each point needs name and category
+                properties, such as a school or bridge. Only share data you have permission to use.
+              </p>
+              <input
+                type="file"
+                aria-label="Infrastructure GeoJSON"
+                accept=".geojson,.json"
+                disabled={loading}
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  e.target.value = '';
+                  reading(true);
+                  setFacilityError('');
+                  try {
+                    update({ facilities: await readFacilities(f, basin) });
+                  } catch (err) {
+                    setFacilityError(msg(err));
+                    update({ facilities: undefined });
+                  } finally {
+                    reading(false);
+                  }
+                }}
+              />
+              {draft.facilities && (
+                <strong>
+                  {draft.facilities.length} infrastructure{' '}
+                  {draft.facilities.length === 1 ? 'point' : 'points'}
+                </strong>
+              )}
+              {facilityError && <p role="alert">{facilityError}</p>}
+              {(draft.facilities || facilityError) && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setFacilityError('');
+                    update({ facilities: undefined });
+                  }}
+                >
+                  Remove infrastructure
+                </button>
+              )}
+            </details>
+            <details open={!!draft.release || !!fileError}>
+              <summary>Custom release hydrograph · optional CSV</summary>
+              <p>
+                Use the header time_s,discharge_m3s and 2–5,000 numeric rows. Start at 0 seconds and cover
+                the full duration. Linear interpolation replaces the breach estimate. The volume limit still
+                applies.
+              </p>
+              <input
+                type="file"
+                aria-label="Release hydrograph"
+                accept=".csv,text/csv"
+                disabled={loading}
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  e.target.value = '';
+                  reading(true);
+                  badFile('');
+                  try {
+                    update({ release: await readRelease(f) });
+                  } catch (err) {
+                    badFile(msg(err));
+                    update({ release: undefined });
+                  } finally {
+                    reading(false);
+                  }
+                }}
+              />
+              {draft.release && (
+                <strong>
+                  {draft.release.name} · {draft.release.points.length} readings
+                </strong>
+              )}
+              {short && <p role="alert">Release data ends before the simulation does.</p>}
+              {fileError && <p role="alert">{fileError}</p>}
+              {(draft.release || fileError) && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    badFile('');
+                    update({ release: undefined });
+                  }}
+                >
+                  Use breach estimate
+                </button>
+              )}
+            </details>
             <div className="notice between">
               <span>
-                Estimated peak inflow{' '}
+                {draft.release ? 'Input peak' : 'Estimated peak inflow'}{' '}
                 <strong>
-                  {Number.isFinite(discharge(draft.type, p)) ? fmt(discharge(draft.type, p), 0) : '—'} m³/s
+                  {draft.release
+                    ? fmt(Math.max(...draft.release.points.map((v) => v[1])), 1)
+                    : Number.isFinite(discharge(draft.type, p))
+                      ? fmt(discharge(draft.type, p), 0)
+                      : '—'}{' '}
+                  m³/s
                 </strong>
               </span>
               <button
@@ -211,8 +336,9 @@ export function Wizard() {
               </button>
             </div>
             <small>
-              Estimated peak before the reservoir volume limit. Piping uses head and volume to estimate peak
-              inflow. Width applies to the other mechanisms.
+              {draft.release
+                ? 'Custom inflow overrides the estimated breach rate. Head, width and formation time do not change the uploaded rate.'
+                : 'Estimated peak before the reservoir volume limit. Piping uses head and volume to estimate peak inflow. Width applies to the other mechanisms.'}
             </small>
           </>
         )}
@@ -248,7 +374,13 @@ export function Wizard() {
                 <Server />
                 <span>
                   FloodLens server
-                  <small>{connected ? 'Saved in the connected database' : 'FastAPI is offline'}</small>
+                  <small>
+                    {connected
+                      ? draft.projectId
+                        ? 'Saved to the selected project'
+                        : 'Signed-in runs are private. Guest runs are public.'
+                      : 'FastAPI is offline'}
+                  </small>
                 </span>
               </button>
             </div>
@@ -267,6 +399,14 @@ export function Wizard() {
                 <dl>
                   <dt>Failure</dt>
                   <dd>{kinds[draft.type]}</dd>
+                  {draft.facilities && (
+                    <>
+                      <dt>Infrastructure</dt>
+                      <dd>{draft.facilities.length} points</dd>
+                    </>
+                  )}
+                  <dt>Inflow</dt>
+                  <dd>{draft.release?.name ?? 'Breach estimate'}</dd>
                   <dt>Grid</dt>
                   <dd>{basin.cell} m</dd>
                   <dt>Solver</dt>
@@ -307,7 +447,11 @@ export function Wizard() {
           )}
           <button
             className="btn primary"
-            disabled={progress !== null || (idx >= 2 && draft.mode === 'server' && !connected)}
+            disabled={
+              (idx > 0 && blocked) ||
+              progress !== null ||
+              (idx >= 2 && draft.mode === 'server' && !connected)
+            }
             type="submit"
           >
             {idx === 3 ? (

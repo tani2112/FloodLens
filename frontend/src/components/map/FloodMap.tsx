@@ -1,3 +1,4 @@
+import { siteAt } from '../../data/model';
 import { Suspense, lazy, useEffect, useState, useRef, type CSSProperties } from 'react';
 import { useReplayRecorder } from './useReplayRecorder';
 import {
@@ -58,6 +59,7 @@ export function FloodMap({
 }: Options) {
   const [variable, setVariable] = useState(initial);
   const [base, setBase] = useState<Base>('terrain');
+  const [opacity, setOpacity] = useState(0.88);
   const [layers, setLayers] = useState(layersDefault);
   const [full, setFull] = useState(false);
   const [panel, setPanel] = useState('');
@@ -91,6 +93,7 @@ export function FloodMap({
   useEffect(() => {
     let active = true;
     setError('');
+    if (run.source === 'Server') setData(blank());
     frameData(run, index)
       .then((d) => {
         if (active) setData(d);
@@ -132,7 +135,7 @@ export function FloodMap({
       setInfo('');
       setTool('');
       setPoints([]);
-      view.current?.focus(run.places[selected]?.coords ?? run.basin.route[0]);
+      view.current?.focus(siteAt(run, selected)?.coords ?? run.basin.route[0]);
     }
   }, [selected]);
   function click(p: Point, value?: number) {
@@ -150,7 +153,7 @@ export function FloodMap({
     setInfo(p[1].toFixed(4) + '° N, ' + p[0].toFixed(4) + '° E ' + readout);
     setPoints([p]);
   }
-  const place = run.places[selected];
+  const place = siteAt(run, selected);
   const report = place
     ? place.name +
       ' · ' +
@@ -177,11 +180,11 @@ export function FloodMap({
           }
         >
           <MapCanvas
-            {...{ run, variable, data, layers, base, selected, tool, points, view }}
+            {...{ run, variable, data, opacity, layers, base, selected, tool, points, view }}
             onClick={click}
             onSelect={(i) => {
               if (onSelect) onSelect(i);
-              else setInfo(run.places[i]?.name ?? run.basin.origin);
+              else setInfo(siteAt(run, i)?.name ?? run.basin.origin);
             }}
             onBearing={setBearing}
             onError={(m) => {
@@ -287,23 +290,37 @@ export function FloodMap({
                           ))}
                         </select>
                       </label>
-                      {(Object.keys(layers) as (keyof typeof layers)[]).map((k) => (
-                        <label key={k} className="check">
-                          <input
-                            type="checkbox"
-                            checked={layers[k]}
-                            onChange={() => setLayers({ ...layers, [k]: !layers[k] })}
-                          />
-                          {
+                      <label>
+                        Opacity · {Math.round(opacity * 100)}%
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          aria-label="Flood opacity"
+                          value={Math.round(opacity * 100)}
+                          onChange={(e) => setOpacity(+e.target.value / 100)}
+                        />
+                      </label>
+                      {(Object.keys(layers) as (keyof typeof layers)[])
+                        .filter((k) => k !== 'infrastructure' || run.facilities?.length)
+                        .map((k) => (
+                          <label key={k} className="check">
+                            <input
+                              type="checkbox"
+                              checked={layers[k]}
+                              onChange={() => setLayers({ ...layers, [k]: !layers[k] })}
+                            />
                             {
-                              flood: 'Flood overlay',
-                              river: 'River course',
-                              source: 'Breach point',
-                              settlements: 'Settlements',
-                            }[k]
-                          }
-                        </label>
-                      ))}
+                              {
+                                infrastructure: 'Infrastructure',
+                                flood: 'Flood overlay',
+                                river: 'River course',
+                                source: 'Breach point',
+                                settlements: 'Settlements',
+                              }[k]
+                            }
+                          </label>
+                        ))}
                     </>
                   ) : (
                     <>

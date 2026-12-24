@@ -1,5 +1,7 @@
 # FloodLens — Scientific Methodology & Model Specification
 
+> Historical design reference. Check the [current implementation and limitations](SIH26161.md) and FastAPI /docs for active behaviour.
+
 **Document Version:** 1.0.0  
 **Status:** Approved Release Documentation  
 **Target Platform:** FloodLens Level 1 Hydrodynamic & Decision-Support Engine  

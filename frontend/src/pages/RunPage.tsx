@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { Observation } from '../components/common/Observation';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowRight, GitCompareArrows, MapPinned, TriangleAlert } from 'lucide-react';
-import { msg, pathFor, useRun } from '../components/common/ui';
+import { msg, pathFor, useRun, useWorkspace } from '../components/common/ui';
 import { Stats, Chart } from '../components/common/Charts';
 import { FloodMap } from '../components/map/FloodMap';
 import { RunHeading, WorkspaceMap } from './DashboardPage';
 import { ParametersList } from './Wizard';
-import { status } from '../services/api/client';
+import { cancelJob, status } from '../services/api/client';
 import {
   clock,
   fmt,
@@ -23,13 +24,16 @@ import {
 import { assets } from '../data/nepal-impact.json';
 import type { SimulationStatus } from '../types';
 
+const Twin = lazy(() => import('../components/twin/Twin'));
 const tabs = {
   overview: 'Overview',
   map: 'Map explorer',
+  twin: '3D digital twin',
   results: 'Results',
   impact: 'Impact',
   warnings: 'Warnings',
   validation: 'Validation',
+  data: 'Data & exports',
 };
 export function RunPage({ validation }: { validation?: boolean }) {
   const { id = '', section = 'overview' } = useParams();
@@ -40,6 +44,7 @@ export function RunPage({ validation }: { validation?: boolean }) {
   );
 }
 function Progress({ id }: { id: string }) {
+  const { refresh } = useWorkspace();
   const [state, set] = useState<SimulationStatus>();
   const [error, setError] = useState('');
   useEffect(() => {
@@ -50,8 +55,8 @@ function Progress({ id }: { id: string }) {
         const s = await status(id);
         if (!alive) return;
         set(s);
-        if (s.stagePercent < 100 && !s.stages.some((a) => a.status === 'failed'))
-          timer = window.setTimeout(update, 1500);
+        if (s.status === 'completed' || s.status === 'failed' || s.status === 'cancelled') refresh();
+        if (s.status === 'pending' || s.status === 'running') timer = window.setTimeout(update, 1500);
       } catch (e) {
         if (alive) setError(msg(e));
       }
@@ -77,6 +82,22 @@ function Progress({ id }: { id: string }) {
           ))}
         </>
       )}
+      {state && ['pending', 'running'].includes(state.status) && state.stagePercent < 90 && (
+        <button
+          className="btn"
+          onClick={() =>
+            cancelJob(id)
+              .then(set)
+              .catch(() =>
+                status(id)
+                  .then(set)
+                  .catch((e) => setError(msg(e)))
+              )
+          }
+        >
+          Cancel job
+        </button>
+      )}
       <Link to="/simulations">All simulations</Link>
     </div>
   );
@@ -91,9 +112,18 @@ export function Report({ run, tab }: { run: Run; tab: string }) {
   const [index, set] = useState(
     Number.isInteger(i) && i >= 0 && i < run.frames.length ? i : run.frames.length - 1
   );
+  useEffect(() => {
+    if (Number.isInteger(i) && i >= 0 && i < run.frames.length) set(i);
+  }, [i, run]);
   const metric = params.get('metric') as Metric;
   const variable = params.get('var') as Variable;
   const { id, basin } = run;
+  useEffect(() => {
+    const tabs = document.querySelector('.tabs');
+    const active = tabs?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (tabs && active)
+      tabs.scrollLeft = Math.max(0, active.offsetLeft - tabs.getBoundingClientRect().left - 18);
+  }, [tab]);
   if (!Object.hasOwn(tabs, tab)) return <Navigate replace to={pathFor(id)} />;
   return (
     <div className="stack">
@@ -113,6 +143,12 @@ export function Report({ run, tab }: { run: Run; tab: string }) {
           Compare
         </Link>
       </div>
+      {tab === 'twin' && (
+        <Suspense fallback={<div className="empty">Loading 3D workspace…</div>}>
+          <Twin run={run} index={index} onChange={set} />
+        </Suspense>
+      )}
+      {tab === 'data' && <Provenance run={run} />}
       {tab === 'map' && (
         <WorkspaceMap
           run={run}
@@ -183,7 +219,7 @@ export function Report({ run, tab }: { run: Run; tab: string }) {
               initial={Object.hasOwn(metrics, metric) ? metric : 'depth'}
             />
             <div className="panel pad">
-              <h2>Peak conditions</h2>
+              <h2>{run.analysis ? 'Full-run peaks' : 'Recorded peaks'}</h2>
               <dl>
                 {Object.entries(metrics).map(([k, v]) => {
                   const key = k as Metric,
@@ -192,21 +228,36 @@ export function Report({ run, tab }: { run: Run; tab: string }) {
                     <div className="pair" key={k}>
                       <dt>{v.title}</dt>
                       <dd>
-                        {run.frames[0][key] === null
-                          ? 'Unavailable'
-                          : fmt(max, key === 'area' ? 3 : 2) +
-                            ' ' +
-                            v.unit +
-                            ' · ' +
-                            clock(run.frames.find((t) => t[key] === max)!.minute)}
+                        {run.frames[0][key] === null ? (
+                          'Unavailable'
+                        ) : (
+                          <button
+                            className="link"
+                            onClick={() => set(run.frames.findIndex((f) => f[key] === max))}
+                          >
+                            {fmt(max, key === 'area' ? 3 : 2) +
+                              ' ' +
+                              v.unit +
+                              ' · ' +
+                              clock(run.frames.find((t) => t[key] === max)!.minute)}
+                          </button>
+                        )}
                       </dd>
                     </div>
                   );
                 })}
+                <dt>Final area</dt>
+                <dd>{fmt(run.frames.at(-1)!.area, 3)} km²</dd>
+                {run.analysis && (
+                  <>
+                    <dt>Ever inundated</dt>
+                    <dd>{fmt(run.analysis.cumulativeAreaKm2, 3)} km²</dd>
+                  </>
+                )}
               </dl>
               <small>
                 {run.balance === undefined
-                  ? 'Sample replay · No mass balance audit'
+                  ? 'Mass balance unavailable'
                   : 'Mass balance error ' +
                     fmt(run.balance, 5) +
                     '% · ' +
@@ -247,7 +298,7 @@ export function Report({ run, tab }: { run: Run; tab: string }) {
       )}
       {tab === 'impact' && <Impact run={run} index={index} set={set} />}
       {tab === 'warnings' && <Warnings run={run} />}
-      {tab === 'validation' && <Validation run={run} />}
+      {tab === 'validation' && <Validation run={run} index={index} set={set} />}
     </div>
   );
 }
@@ -305,7 +356,9 @@ function Impact({ run, index, set }: { run: Run; index: number; set: (n: number)
                 <tr>
                   <th>Settlement</th>
                   <th>Arrival</th>
+                  <th>First ≥ 0.1 m</th>
                   <th>Peak depth</th>
+                  <th>Peak velocity</th>
                   <th>Risk</th>
                   <th>Location</th>
                 </tr>
@@ -315,7 +368,9 @@ function Impact({ run, index, set }: { run: Run; index: number; set: (n: number)
                   <tr key={p.name}>
                     <td>{p.name}</td>
                     <td>{p.arrival === null ? '—' : fmt(p.arrival, 1) + ' min'}</td>
+                    <td>{p.firstExposure == null ? '—' : clock(p.firstExposure)}</td>
                     <td>{fmt(p.depth, 2)} m</td>
+                    <td>{p.velocity == null ? '—' : fmt(p.velocity, 2) + ' m/s'}</td>
                     <td>
                       <span className={'badge ' + risk(p)}>{risk(p)}</span>
                     </td>
@@ -337,8 +392,8 @@ function Impact({ run, index, set }: { run: Run; index: number; set: (n: number)
             {!rows.length && <p className="pad">No settlement matches these filters.</p>}
           </div>
           <p>
-            Exposure uses peak depth near each settlement. Arrival is the first time nearby water reaches 5
-            cm. A population estimate requires census data.
+            Settlement points are illustrative. Computed runs use the peak depth in a 5 × 5 cell window.
+            Arrival marks the first 5 cm crossing. Population estimates require census data.
           </p>
         </>
       )}
@@ -352,7 +407,7 @@ function Impact({ run, index, set }: { run: Run; index: number; set: (n: number)
             <>
               <p>
                 {fmt(run.roads.affectedRoadsLengthKm, 2)} km affected across{' '}
-                {fmt(run.roads.totalNetworkLengthKm, 2)} km assessed.
+                {fmt(run.roads.totalNetworkLengthKm, 2)} km of sample roads assessed.
               </p>
               {run.roads.affectedSegments.map((s) => (
                 <div className="between" key={s.name}>
@@ -369,7 +424,28 @@ function Impact({ run, index, set }: { run: Run; index: number; set: (n: number)
       {tab === 'Infrastructure' && (
         <div className="panel pad stack">
           <h2>Infrastructure exposure</h2>
-          {run.id === nepal.example ? (
+          {run.facilities?.length ? (
+            <>
+              <small>User-supplied points · maximum depth in each site’s cell over the full run</small>
+              {run.facilities.map((a, i) => (
+                <div className="between" key={i}>
+                  <button
+                    className="link"
+                    onClick={() => {
+                      focus(run.places.length + i);
+                      change('Exposure map');
+                    }}
+                  >
+                    {a.name} <MapPinned />
+                  </button>
+                  <span>
+                    {a.category} · {fmt(a.depth, 2)} m ·{' '}
+                    {a.arrival === null ? 'No arrival' : clock(a.arrival)}
+                  </span>
+                </div>
+              ))}
+            </>
+          ) : run.id === nepal.example ? (
             assets.map((a) => (
               <div className="between" key={a.assetId}>
                 <strong>{a.name}</strong>
@@ -387,11 +463,17 @@ function Impact({ run, index, set }: { run: Run; index: number; set: (n: number)
   );
 }
 function Warnings({ run }: { run: Run }) {
-  const rows = run.places.filter((p) => risk(p) !== 'None');
+  const rows = run.places
+    .filter((p) => risk(p) !== 'None')
+    .sort(
+      (a, b) =>
+        levels.indexOf(risk(a)) - levels.indexOf(risk(b)) ||
+        (a.arrival ?? Infinity) - (b.arrival ?? Infinity)
+    );
   return (
     <>
       <p className="notice">
-        <TriangleAlert /> Scenario warnings are calculated from depth and arrival time. For emergencies,
+        <TriangleAlert /> Sites are ordered by depth-based risk, then earliest arrival. For emergencies,
         follow local authorities.
       </p>
       {!rows.length ? (
@@ -428,30 +510,12 @@ function Warnings({ run }: { run: Run }) {
     </>
   );
 }
-function Validation({ run }: { run: Run }) {
+function Validation({ run, index, set }: { run: Run; index: number; set: (i: number) => void }) {
   return (
     <div className="two">
       <div className="panel pad stack">
         <h2>Satellite validation</h2>
-        <p>
-          Validation compares the modeled flood extent with an independently mapped flood boundary at the
-          same time. No observed satellite mask is attached to this run.
-        </p>
-        {run.id === nepal.example && (
-          <>
-            <h3>Example scores · sample data</h3>
-            <dl>
-              <dt>Intersection over union</dt>
-              <dd>84.2%</dd>
-              <dt>Precision</dt>
-              <dd>88.5%</dd>
-              <dt>Recall</dt>
-              <dd>91.2%</dd>
-              <dt>F1 score</dt>
-              <dd>89.8%</dd>
-            </dl>
-          </>
-        )}
+        <Observation run={run} index={index} set={set} />
       </div>
       <div className="panel pad">
         <h2>Run checks</h2>
@@ -474,5 +538,83 @@ function Validation({ run }: { run: Run }) {
         </Link>
       </div>
     </div>
+  );
+}
+
+function Provenance({ run }: { run: Run }) {
+  const a = run.analysis;
+  return (
+    <>
+      <div className="two">
+        <div className="panel pad stack">
+          <h2>Data & exports</h2>
+          <dl>
+            <dt>Run ID</dt>
+            <dd>{run.id}</dd>
+            <dt>Source</dt>
+            <dd>
+              {run.source} · {run.status}
+            </dd>
+            <dt>{run.source === 'Example' ? 'Scenario date' : 'Created'}</dt>
+            <dd>{run.created}</dd>
+            <dt>Model</dt>
+            <dd>{a?.model ?? (run.source === 'Example' ? 'Illustrative replay' : 'Legacy run')}</dd>
+            <dt>Version</dt>
+            <dd>{a?.version ?? 'Unavailable'}</dd>
+            <dt>Inflow</dt>
+            <dd>
+              {run.release
+                ? run.release.name + ' · ' + run.release.points.length + ' samples'
+                : a
+                  ? 'Breach estimate'
+                  : 'Unknown'}
+            </dd>
+            <dt>Integration</dt>
+            <dd>{a ? a.steps + ' steps · ' + a.timeStepSeconds + ' s' : 'Unavailable'}</dd>
+            <dt>Frames</dt>
+            <dd>{run.frames.length}</dd>
+          </dl>
+          <p>
+            Choose a frame on the map, then use Export to save the selected extent, full timeline or
+            exposure report.
+          </p>
+        </div>
+        <div className="panel pad stack">
+          <h2>Elevation & coverage</h2>
+          <dl>
+            <dt>Study area</dt>
+            <dd>{run.basin.name}</dd>
+            <dt>Display CRS</dt>
+            <dd>{a?.crs ?? 'EPSG:4326'}</dd>
+            <dt>Elevation</dt>
+            <dd>{a?.dataset?.source ?? 'Mapzen Terrain Tiles · context'}</dd>
+            <dt>Grid</dt>
+            <dd>
+              {run.basin.cols} × {run.basin.rows} · {run.basin.cell} m
+            </dd>
+            <dt>Acquired</dt>
+            <dd>{a?.dataset?.acquisitionDate ?? 'Unknown'}</dd>
+            {a?.dataset && (
+              <>
+                <dt>SHA-256</dt>
+                <dd className="digest">{a.dataset.sha256}</dd>
+              </>
+            )}
+          </dl>
+          <small>
+            {a
+              ? 'Approximate square cells on a geographic grid. Arrival at 5 cm, inundation at 10 cm. Velocities are capped screening estimates.'
+              : 'Illustrative or legacy data. No verified full-step statistics.'}
+          </small>
+          <Link to="/about">Model assumptions and limitations</Link>
+        </div>
+      </div>
+      {run.parameters && (
+        <div className="panel pad">
+          <h2>Model inputs</h2>
+          <ParametersList p={run.parameters} />
+        </div>
+      )}
+    </>
   );
 }

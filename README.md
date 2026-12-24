@@ -4,7 +4,9 @@ Explore how a flood moves through a river basin. Play back five example events, 
 
 ![FloodLens dashboard showing the Bhote Koshi example](docs/dashboard.png)
 
-The [user guide](docs/USER_GUIDE.md) walks through the dashboard, model inputs, comparison and downloads.
+Choose **Light**, [**Dark**](docs/dashboard-dark.png) or **System** from the appearance icon in the top bar. Open [**3D view**](docs/terrain-3d.png) on a map to inspect the terrain and play the same timeline.
+
+The [SIH26161 matrix](docs/SIH26161.md) tracks implemented features, test evidence and limitations. The [user guide](docs/USER_GUIDE.md) walks through the dashboard, model inputs, comparison and downloads.
 
 ## Start the web app
 
@@ -26,6 +28,7 @@ In a second terminal at the repository root, start the Python 3.10+ service.
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+alembic upgrade head
 python -m uvicorn backend.main:app --port 8000
 ```
 
@@ -40,7 +43,7 @@ FastAPI initializes the database on startup. Check [API health](http://localhost
 
 **Example** runs use illustrative timelines, river corridors and exposure records. They help demonstrate the interface. Measured flood boundaries and independently verified validation scores are unavailable.
 
-**Browser** and **Server** runs use a Level 1 diffusive-wave approximation. Water enters at a single source cell with a volume-limited inflow. A four-neighbour update uses elevation, water depth and a capped Manning velocity estimate. Both implementations use five-second steps and save a subset of frames. The displayed flood extent includes cells at least 0.1 m deep. Arrival uses a 0.05 m threshold. Exposure is sampled around listed settlement points. Road and infrastructure coverage varies by basin and data source.
+**Browser** and **Server** runs use a Level 1 diffusive-wave approximation. Water enters at a single source cell with a volume-limited inflow. A four-neighbour update uses elevation, water depth and a capped Manning velocity estimate. Both implementations use a configurable one-to-five-second step and retain regular snapshots and full-run peaks. The displayed flood extent includes cells at least 0.1 m deep. Arrival uses a 0.05 m threshold. Exposure is sampled around listed settlement points. Road and infrastructure coverage varies by basin and data source.
 
 The grids have approximate cell widths of 100–300 m. Terrain conditioning, closed grid edges, simplified inflow, coarse cell sizes and sparse settlement coverage can strongly affect results. The solver is uncalibrated. Use FloodLens for scenario exploration only. Follow official forecasts and emergency guidance for safety decisions.
 

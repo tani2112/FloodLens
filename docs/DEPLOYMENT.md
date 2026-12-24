@@ -1,5 +1,7 @@
 # FloodLens — Deployment & Operations Guide
 
+> Historical design reference. Check the [current implementation and limitations](SIH26161.md) and FastAPI /docs for active behaviour.
+
 ## Production Hardening, System Reliability & Operations Manual
 
 This guide documents the local and containerized production-style deployment procedure for FloodLens, covering environment setup, Docker Compose orchestration, volume persistence, database management, backup/restore procedures, health monitoring, and scientific model guardrails.

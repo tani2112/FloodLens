@@ -1,3 +1,4 @@
+import { Projects } from './pages/Projects';
 import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
 import { AppShell } from './components/layout/AppShell';
 import { DashboardPage } from './pages/DashboardPage';
@@ -17,6 +18,7 @@ export function App() {
           <Route path="study-areas" element={<StudyAreasPage />} />
           <Route path="comparison/:idA?/:idB?" element={<ComparisonPage />} />
           <Route path="case-studies/bhotekoshi-trishuli" element={<Resources cases />} />
+          <Route path="projects" element={<Projects />} />
           <Route path="about" element={<Resources />} />
           <Route
             path="*"

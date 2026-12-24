@@ -1,5 +1,7 @@
 # FLOODLENS — REST API Specification & Data Contracts (API.md)
 
+> Historical design reference. Check the [current implementation and limitations](SIH26161.md) and FastAPI /docs for active behaviour.
+
 **Project:** FloodLens (SIH26161)  
 **Document Status:** Approved Master Specification  
 **Version:** 1.0.0  

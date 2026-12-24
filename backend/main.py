@@ -4,10 +4,12 @@ Exposes REST API endpoints for hydrodynamic simulation orchestration, spatial GI
 Authoritative specification matching docs/ARCHITECTURE.md and docs/API.md.
 """
 
-import uuid
 import logging
+import uuid
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request, HTTPException, status
+
+from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -24,11 +26,15 @@ logger = logging.getLogger("floodlens.backend")
 # Ensure database tables are initialized on import
 init_db()
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info(f"Starting {settings.PROJECT_NAME} (env={settings.APP_ENV}, log_level={settings.LOG_LEVEL})...")
+    logger.info(
+        f"Starting {settings.PROJECT_NAME} (env={settings.APP_ENV}, log_level={settings.LOG_LEVEL})..."
+    )
     yield
     logger.info(f"Shutting down {settings.PROJECT_NAME}.")
+
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -37,8 +43,9 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url="/openapi.json",
-    lifespan=lifespan
+    lifespan=lifespan,
 )
+
 
 # Request ID Tracing Middleware
 @app.middleware("http")
@@ -47,7 +54,10 @@ async def request_id_middleware(request: Request, call_next):
     request.state.request_id = request_id
     response = await call_next(request)
     response.headers["X-Request-ID"] = request_id
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "private, no-store"
     return response
+
 
 # CORS Configuration for frontend development & production deployment
 app.add_middleware(
@@ -64,6 +74,7 @@ app.include_router(health_router, prefix="/api")
 app.include_router(health_router, prefix="/api/v1")
 app.include_router(v1_router, prefix="/api")
 
+
 @app.get("/")
 def root():
     return {
@@ -71,8 +82,23 @@ def root():
         "version": "1.0.0",
         "docs": "/docs",
         "openapi": "/openapi.json",
-        "canonical_study_area": "/api/v1/study-areas/idukki-canonical"
+        "canonical_study_area": "/api/v1/study-areas/idukki-canonical",
     }
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_input(request: Request, exc: RequestValidationError):
+    # Never echo credentials or uploaded documents with validation failures.
+    error = exc.errors()[0]
+    field = ".".join(map(str, error["loc"]))
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": field + " · " + error["msg"],
+            "error": {"code": "INVALID_INPUT", "request_id": request.state.request_id},
+        },
+    )
+
 
 # Structured HTTP Exception Handler
 @app.exception_handler(HTTPException)
@@ -83,7 +109,7 @@ async def http_exception_handler(request: Request, exc: HTTPException):
         404: "NOT_FOUND",
         500: "INTERNAL_SERVER_ERROR",
         501: "NOT_IMPLEMENTED",
-        503: "SERVICE_UNAVAILABLE"
+        503: "SERVICE_UNAVAILABLE",
     }
     error_code = code_map.get(exc.status_code, "API_ERROR")
     logger.warning(f"[{request_id}] HTTP {exc.status_code} ({error_code}): {exc.detail}")
@@ -91,14 +117,11 @@ async def http_exception_handler(request: Request, exc: HTTPException):
         status_code=exc.status_code,
         content={
             "detail": exc.detail,
-            "error": {
-                "code": error_code,
-                "message": exc.detail,
-                "request_id": request_id
-            }
+            "error": {"code": error_code, "message": exc.detail, "request_id": request_id},
         },
-        headers={"X-Request-ID": request_id}
+        headers={"X-Request-ID": request_id},
     )
+
 
 # Global Exception Handler preventing unhandled stack traces in production responses
 @app.exception_handler(Exception)
@@ -112,12 +135,14 @@ async def global_exception_handler(request: Request, exc: Exception):
             "error": {
                 "code": "INTERNAL_SERVER_ERROR",
                 "message": "Internal server error occurred.",
-                "request_id": request_id
-            }
+                "request_id": request_id,
+            },
         },
-        headers={"X-Request-ID": request_id}
+        headers={"X-Request-ID": request_id},
     )
+
 
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run("backend.main:app", host=settings.HOST, port=settings.PORT, reload=False)

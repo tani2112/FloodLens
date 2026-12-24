@@ -50,10 +50,11 @@ export interface Simulation {
 
 export interface SimulationStage {
   name: string;
-  status: 'pending' | 'running' | 'done' | 'failed';
+  status: 'pending' | 'running' | 'done' | 'failed' | 'cancelled';
 }
 
 export interface SimulationStatus {
+  status: Simulation['status'];
   simulationId: string;
   stage: string;
   stagePercent: number;
@@ -84,6 +85,7 @@ export interface TimestepSummary {
 }
 
 export interface TimelineSummary {
+  analysis?: import('../data/model').Analysis | null;
   simulationId: string;
   timesteps: TimestepSummary[];
   dataSource?: 'simulated' | 'demo' | 'unknown';
@@ -165,6 +167,8 @@ export interface ValidationResult {
 }
 
 export interface SettlementImpactItem {
+  maxVelocityMs?: number;
+  firstExposureMin?: number | null;
   simulationId: string;
   assetId: string;
   assetType: string;

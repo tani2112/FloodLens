@@ -61,7 +61,7 @@ test('local run survives reload, matches the Level 1 reference and compares with
   await button(page, 'Confirm and run').click();
   await expect(page).toHaveURL(/local-.+\/overview/);
   await page.reload();
-  await expect(page.locator('main')).toContainText('75.50 m');
+  await expect(page.locator('main')).toContainText('75.59 m');
   await expect(page.locator('main')).toContainText('0.750 km²');
   await page.locator('.compare-link').click();
   await button(page, 'Compare').click();
@@ -94,4 +94,114 @@ test('phone navigation and all examples without WebGL', async ({ page }) => {
   await expect(page.locator('.registry-row')).toHaveCount(5);
   await page.getByRole('searchbox').fill('Rishi');
   await expect(page.locator('.registry-row')).toHaveCount(1);
+});
+
+test('appearance follows the system, persists overrides and works on mobile', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await page.goto('/');
+  const root = page.locator('html');
+  await expect(root).toHaveAttribute('data-theme', 'dark');
+  await button(page, 'Appearance').click();
+  await button(page, 'Light').click();
+  await page.reload();
+  await expect(root).toHaveAttribute('data-theme', 'light');
+  await button(page, 'Collapse sidebar').click();
+  await expect(button(page, 'Expand sidebar')).toBeVisible();
+  await button(page, 'Hide risk').click();
+  await expect(page.locator('.risks')).toHaveCount(0);
+  await button(page, 'Show risk').click();
+  await button(page, 'Layers').click();
+  await page.getByLabel('Flood opacity').fill('40');
+  await expect(page.getByLabel('Flood opacity')).toHaveValue('40');
+  await button(page, 'Layers').click();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await button(page, 'Appearance').click();
+  await button(page, 'Dark').click();
+  await expect(root).toHaveAttribute('data-theme', 'dark');
+  await button(page, 'Export').click();
+  await expect(page.locator('dialog')).toBeVisible();
+  await button(page, 'Close').click();
+  await button(page, 'Appearance').click();
+  await button(page, 'System').click();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(root).toHaveAttribute('data-theme', 'light');
+  expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test('3D terrain stays lazy and playback returns to the same frame in 2D', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+  await expect(page.locator('.site-label')).toHaveCount(7);
+  expect(
+    await page.evaluate(() =>
+      performance.getEntriesByType('resource').some((r) => r.name.includes('twin/Scene'))
+    )
+  ).toBe(false);
+  await page.getByRole('link', { name: '3D view' }).click();
+  await expect(page.locator('.scene canvas')).toBeVisible({ timeout: 25000 });
+  await button(page, 'Source').click();
+  await page.getByLabel('Simulation time').fill('3');
+  await button(page, 'Play').click();
+  await expect(page.getByLabel('Simulation time')).toHaveValue('4', { timeout: 10000 });
+  await button(page, 'Pause').click();
+  await page.getByRole('link', { name: '2D', exact: true }).click();
+  await expect(page.locator('.scrub')).toHaveValue('4');
+  expect(errors).toEqual([]);
+});
+
+test('uploaded release and facilities feed the model, maps and report', async ({ page }) => {
+  await page.goto('/simulations/new/study-area');
+  await button(page, 'Continue').click();
+  await page.locator('[name=simulationDurationHr]').fill('0.05');
+  const csv = page.getByLabel('Release hydrograph', { exact: true });
+  const sites = page.getByLabel('Infrastructure GeoJSON', { exact: true });
+  const source = {
+    type: 'Feature',
+    properties: { name: 'QA point', category: 'test fixture' },
+    geometry: { type: 'Point', coordinates: [85.41267, 28.312] },
+  };
+  await csv.setInputFiles({
+    name: 'short.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('time_s,discharge_m3s\n0,1\n5,2'),
+  });
+  await expect(page.getByRole('alert')).toContainText('ends before');
+  await csv.setInputFiles({
+    name: 'input.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('time_s,discharge_m3s\n0,100\n90,300\n180,100'),
+  });
+  await sites.setInputFiles({
+    name: 'points.geojson',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ type: 'FeatureCollection', features: [source] })),
+  });
+  await expect(page.getByText('1 infrastructure point')).toBeVisible();
+  await button(page, 'Continue').click();
+  await button(page, 'Continue').click();
+  await button(page, 'Run simulation').click();
+  await button(page, 'Confirm and run').click();
+  await expect(page).toHaveURL(/overview$/);
+  await expect(page.locator('.site-label.facility')).toHaveCount(1);
+  await page.locator('.tabs').getByText('Impact').click();
+  await button(page, 'Infrastructure').click();
+  await page.getByRole('button', { name: 'QA point' }).click();
+  await expect(page.locator('.map-message')).toContainText('QA point');
+  await button(page, 'Export').click();
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('.export-list button').nth(1).click(),
+  ]);
+  const { analysis } = JSON.parse(await readFile(await file.path(), 'utf8'));
+  expect(analysis.peaks.discharge).toBe(300);
+  const [zip] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('.export-list button').nth(5).click(),
+  ]);
+  const { unzipSync } = await import('fflate');
+  const parts = unzipSync(await readFile(await zip.path()));
+  expect(Object.keys(parts)).toEqual(
+    expect.arrayContaining(['extent.shp', 'extent.shx', 'extent.dbf', 'extent.prj', 'metadata.json'])
+  );
 });

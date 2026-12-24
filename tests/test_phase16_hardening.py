@@ -5,28 +5,18 @@ zero-baseline comparison safety, export contract compliance, health probes,
 and scientific guardrail integrity.
 """
 
-import os
-import json
-import tempfile
 import unittest
+
 from fastapi.testclient import TestClient
 
-from backend.config import settings
-from backend.db import Base, init_db, SessionLocal
-from backend.models.database import (
-    StudyAreaModel,
-    ScenarioModel,
-    SimulationModel,
-    SimulationResultModel
-)
+from backend.db import SessionLocal, init_db
 from backend.main import app
-from backend.schemas import SimulationCreateSchema
-from backend.services.simulation_service import create_and_run_simulation
+from backend.models.database import ScenarioModel, SimulationModel, StudyAreaModel
 
 client = TestClient(app)
 
-class TestPhase16Hardening(unittest.TestCase):
 
+class TestPhase16Hardening(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         init_db()
@@ -51,7 +41,9 @@ class TestPhase16Hardening(unittest.TestCase):
     def test_02_simulation_lifecycle_persistence_and_queries(self):
         """Execute simulation lifecycle via API endpoint and verify downstream query endpoints."""
         # 1. Create Simulation via API
-        res_create = client.post("/api/v1/simulations", json={"scenarioId": "scen-idukki-default", "modelLevel": "level1"})
+        res_create = client.post(
+            "/api/v1/simulations", json={"scenarioId": "scen-idukki-default", "modelLevel": "level1"}
+        )
         self.assertEqual(res_create.status_code, 201)
         sim_id = res_create.json()["id"]
 
@@ -84,6 +76,15 @@ class TestPhase16Hardening(unittest.TestCase):
         tl_data = res_tl.json()
         self.assertGreater(len(tl_data["timesteps"]), 0)
 
+        self.assertEqual(
+            tl_data["analysis"]["peaks"]["depth"], max(t["maxDepthM"] for t in tl_data["timesteps"])
+        )
+        self.assertEqual(tl_data["analysis"]["finalAreaKm2"], tl_data["timesteps"][-1]["floodAreaKm2"])
+        self.assertEqual(
+            tl_data["analysis"]["dataset"]["sha256"], r_data["analysis"]["dataset"]["sha256"]
+        )
+        self.assertIsNone(r_data["populationExposed"])
+
         # 6. Query Warnings Endpoint
         res_warn = client.get(f"/api/v1/simulations/{sim_id}/warnings")
         self.assertEqual(res_warn.status_code, 200)
@@ -99,7 +100,9 @@ class TestPhase16Hardening(unittest.TestCase):
 
     def test_03_zero_baseline_scenario_comparison_safety(self):
         """Verify scenario comparison handles identical or zero-diff scenarios without NaN errors."""
-        res_create = client.post("/api/v1/simulations", json={"scenarioId": "scen-idukki-default", "modelLevel": "level1"})
+        res_create = client.post(
+            "/api/v1/simulations", json={"scenarioId": "scen-idukki-default", "modelLevel": "level1"}
+        )
         self.assertEqual(res_create.status_code, 201)
         sim_id = res_create.json()["id"]
 
@@ -120,7 +123,9 @@ class TestPhase16Hardening(unittest.TestCase):
 
     def test_05_unsupported_model_501_error_contract(self):
         """Verify requesting Level 2 SWE model returns 501 Not Implemented."""
-        res = client.post("/api/v1/simulations", json={"scenarioId": "scen-idukki-default", "modelLevel": "level2"})
+        res = client.post(
+            "/api/v1/simulations", json={"scenarioId": "scen-idukki-default", "modelLevel": "level2"}
+        )
         self.assertEqual(res.status_code, 501)
         self.assertIn("level2", res.json()["detail"].lower())
 
@@ -131,6 +136,7 @@ class TestPhase16Hardening(unittest.TestCase):
         err = res.json()
         self.assertIn("error", err)
         self.assertEqual(err["error"]["code"], "NOT_FOUND")
+
 
 if __name__ == "__main__":
     unittest.main()

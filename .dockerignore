@@ -1,0 +1,16 @@
+.git
+**/.env
+**/.env.*
+**/.venv
+**/__pycache__
+**/node_modules
+**/dist
+**/test-results
+**/*.db*
+**/*.sqlite*
+data/backups
+data/private
+data/raw
+data/prepared
+data/results/*
+!data/results/sim-idukki-l1-canonical

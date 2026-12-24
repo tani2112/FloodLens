@@ -18,7 +18,7 @@ function Trace({
 }) {
   const uid = 'line' + useId().replaceAll(':', '');
   const frames = run.frames;
-  const color = metrics[metric].color;
+  const color = 'var(--plot-' + metric + ', ' + metrics[metric].color + ')';
   const max = peak(run, metric) || 1;
   const coords = frames.map((f) => [
     (100 * f.minute) / (frames.at(-1)!.minute || 1),
@@ -48,7 +48,7 @@ function Trace({
               key={v}
               d={'M0 ' + v + 'h100'}
               vectorEffect="non-scaling-stroke"
-              stroke="#dbe4ea"
+              stroke="var(--line)"
               strokeDasharray="4 4"
             />
           ))}
@@ -85,7 +85,7 @@ export function Stats({ run, index }: { run: Run; index: number }) {
           >
             <div>
               <span className="stat-label">
-                <Icon color={m.color} />
+                <Icon color={'var(--plot-' + key + ', ' + m.color + ')'} />
                 {m.title}
               </span>
               <strong className={(f[key] ?? 0) >= 10000 ? 'long' : ''}>

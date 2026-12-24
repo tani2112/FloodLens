@@ -61,3 +61,6 @@ data/backups/
 # Playwright
 test-results/
 playwright-report/
+
+data/prepared/
+data/private/

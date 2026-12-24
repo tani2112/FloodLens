@@ -20,7 +20,16 @@ export function ExportModal({ run, close, index }: { run: Run; close: () => void
     source: run.source,
     basin: run.basin.name,
     event: run.event,
+    created: run.created,
+    status: run.status,
+    coordinateSystem: 'EPSG:4326',
+    analysis: run.analysis ?? null,
+    description:
+      run.source === 'Example'
+        ? 'Illustrative flood corridor and sample readings'
+        : 'Level 1 scenario screening',
     parameters: run.parameters,
+    release: run.release,
   };
   const json = (filename: string, value: unknown) =>
     download(
@@ -28,28 +37,51 @@ export function ExportModal({ run, close, index }: { run: Run; close: () => void
       JSON.stringify(value, null, 2),
       filename.endsWith('geojson') ? 'application/geo+json' : 'application/json'
     );
-  async function geo(kml = false) {
+  const escapeXML = (text: string) =>
+    text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+  async function geo(kml: boolean | 'shp' = false) {
     setBusy(true);
     setError('');
     try {
       const fc = await frameData(run, index);
-      if (!kml) json('extent-' + index + '.geojson', { ...fc, ...meta, minute: run.frames[index].minute });
+      if (kml === 'shp') {
+        const { shapefile } = await import('../../services/shapefile');
+        download(
+          run.id + '-extent-' + index + '.zip',
+          shapefile(fc, { ...meta, minute: run.frames[index].minute }),
+          'application/zip'
+        );
+      } else if (!kml)
+        json('extent-' + index + '.geojson', { ...fc, ...meta, minute: run.frames[index].minute });
       else {
         const rings = fc.features
           .map(
             (f) =>
-              '<Polygon><outerBoundaryIs><LinearRing><coordinates>' +
+              '<Placemark><ExtendedData>' +
+              Object.entries(f.properties)
+                .map(
+                  ([name, value]) =>
+                    '<Data name="' +
+                    escapeXML(name) +
+                    '"><value>' +
+                    escapeXML(String(value ?? '')) +
+                    '</value></Data>'
+                )
+                .join('') +
+              '</ExtendedData><Polygon><outerBoundaryIs><LinearRing><coordinates>' +
               f.geometry.coordinates[0].map(([x, y]) => x + ',' + y + ',0').join(' ') +
-              '</coordinates></LinearRing></outerBoundaryIs></Polygon>'
+              '</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>'
           )
           .join('');
-        const title = run.source + ' · ' + run.id + ' · ' + run.frames[index].minute.toFixed(1) + ' min';
+        const title = run.source + ' · ' + run.id + ' · ' + run.frames[index].minute.toFixed(5) + ' min';
         const content =
-          '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><name>' +
-          title +
-          '</name><MultiGeometry>' +
+          '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>' +
+          escapeXML(title) +
+          '</name><description>' +
+          escapeXML(JSON.stringify(meta)) +
+          '</description>' +
           rings +
-          '</MultiGeometry></Placemark></kml>';
+          '</Document></kml>';
         download(run.id + '-extent-' + index + '.kml', content, 'application/vnd.google-earth.kml+xml');
       }
     } catch (e) {
@@ -95,6 +127,7 @@ export function ExportModal({ run, close, index }: { run: Run; close: () => void
             json('impact.json', {
               ...meta,
               settlements: run.places.map((p) => ({ ...p, risk: risk(p) })),
+              infrastructure: run.facilities ?? null,
               roads: run.roads ?? null,
             })
           }
@@ -116,6 +149,13 @@ export function ExportModal({ run, close, index }: { run: Run; close: () => void
           <Globe2 />
           <span>
             Google Earth · KML<small>Flood extent at the selected frame</small>
+          </span>
+          <Download />
+        </button>
+        <button disabled={busy} onClick={() => geo('shp')}>
+          <Map />
+          <span>
+            Shapefile · ZIP<small>WGS 84 polygons, attributes and metadata</small>
           </span>
           <Download />
         </button>
