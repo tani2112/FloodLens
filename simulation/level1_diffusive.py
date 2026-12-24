@@ -121,6 +121,9 @@ class Level1DiffusiveModel(BaseSimulationEngine):
                 height, width = elevation.shape
                 grid_meta = GridMetadata(width=width, height=height, cell_size=scenario_config.get("cell_size", 30.0))
 
+        if "bounds" in scenario_config:
+            grid_meta.bounds = scenario_config["bounds"]
+            grid_meta.crs = "EPSG:4326"
         height, width = elevation.shape
         cell_size = grid_meta.cell_size
         cell_area = cell_size * cell_size
@@ -128,13 +131,13 @@ class Level1DiffusiveModel(BaseSimulationEngine):
         # 3. Establish Output Timesteps
         sim_duration_s = duration_min * 60.0
         output_interval_s = output_interval_min * 60.0
-        recorded_times_min = list(np.arange(0.0, duration_min + 0.1, output_interval_min))
+        recorded_times_min = list(np.arange(0.0, duration_min - 1e-7, output_interval_min)) + [duration_min]
         grid_meta.timesteps = recorded_times_min
         num_recorded = len(recorded_times_min)
 
         # 4. Initialize State Arrays
-        H = np.zeros((height, width), dtype=np.float32)
-        V = np.zeros((height, width), dtype=np.float32)
+        H = np.zeros((height, width), dtype=np.float64)
+        V = np.zeros_like(H)
         T_arr = np.full((height, width), np.nan, dtype=np.float32)
 
         depth_array = np.zeros((num_recorded, height, width), dtype=np.float32)
@@ -150,23 +153,24 @@ class Level1DiffusiveModel(BaseSimulationEngine):
         breach_width_m = float(scenario_config.get("breach_width_m", 100.0))
         g = 9.81  # Acceleration due to gravity (m/s²)
 
-        if "overtopping" in breach_type and breach_type != "dam_break":
+        if "overtopping" in breach_type or breach_type == "dam_break":
             # Froehlich (2008) Overtopping Empirical Peak Discharge Formula + Broad-Crested Weir
             q_froehlich = 0.607 * (max(1.0, vol_reservoir) ** 0.295) * (max(1.0, h_initial) ** 1.24)
             q_weir = 1.7 * breach_width_m * (h_initial ** 1.5)
             q_peak = max(q_froehlich, q_weir)
-        elif "piping" in breach_type:
+        elif "piping" in breach_type or breach_type == "natural_blockage":
             # MacDonald & Langridge-Monopolis (1984) Piping Peak Discharge Formula
             q_macdonald = 1.154 * ((max(1.0, vol_reservoir) * max(1.0, h_initial) / 1e6) ** 0.412) * 1000.0
             q_peak = max(500.0, q_macdonald)
-        elif "instantaneous" in breach_type or "collapse" in breach_type:
+        elif "instantaneous" in breach_type or "collapse" in breach_type or breach_type == "water_release":
             # Ritter (1892) 1D Dam-Break Analytical Solution: Q = (8/27) * B * sqrt(g) * H^(3/2)
             q_ritter = (8.0 / 27.0) * breach_width_m * np.sqrt(g) * (h_initial ** 1.5)
             q_peak = max(1000.0, q_ritter)
         else:
             # Standard Triangular Hydrograph Peak Discharge
-            q_peak = (2.0 * vol_reservoir) / (t_breach_s * 1.5)
+            q_peak = min(1.7 * breach_width_m * h_initial ** 1.5, (2.0 * vol_reservoir) / (t_breach_s * 1.5))
 
+        inflow = [0.0] * num_recorded
         rec_idx = 0
         depth_array[0] = H.copy()
         velocity_array[0] = V.copy()
@@ -179,6 +183,7 @@ class Level1DiffusiveModel(BaseSimulationEngine):
         current_time_s = 0.0
         
         while current_time_s < sim_duration_s:
+            vol_step = 0.0
             # 5.1 Breach Water Source Hydrograph Injection
             if current_time_s <= t_breach_s * 2.0 and vol_source_cumulative < vol_reservoir:
                 if current_time_s <= t_breach_s:
@@ -192,7 +197,10 @@ class Level1DiffusiveModel(BaseSimulationEngine):
                 H[source_r, source_c] += (vol_step / cell_area)
 
             # 5.2 Dynamic Bounding Box Padding around wet cells
-            wet_rows, wet_cols = np.where(H > 0.001)
+            # Flow only travels to immediate neighbors. Search the last padded window.
+            wet_rows, wet_cols = np.where(H[min_r:max_r, min_c:max_c] > 0.001)
+            wet_rows += min_r
+            wet_cols += min_c
             if len(wet_rows) > 0:
                 min_r = max(0, int(np.min(wet_rows)) - 3)
                 max_r = min(height, int(np.max(wet_rows)) + 4)
@@ -229,14 +237,17 @@ class Level1DiffusiveModel(BaseSimulationEngine):
                 flow_mask = (d_eta > 0.001) & (sub_H[src_r, src_c] > 0.001)
 
                 if np.any(flow_mask):
-                    h_flow = np.maximum(0.0, sub_eta[src_r, src_c] - np.maximum(sub_elev[src_r, src_c], sub_elev[dst_r, dst_c]))
+                    h_flow = np.maximum(0.0, np.minimum(sub_H[src_r, src_c], d_eta))
                     slope = np.maximum(0.0001, d_eta / cell_size)
 
                     v_flow = (1.0 / mannings_n) * np.power(h_flow, 2.0 / 3.0) * np.sqrt(slope)
                     v_flow = np.minimum(v_flow, 15.0)
 
                     q_flow = v_flow * h_flow * cell_size
-                    vol_avail = 0.20 * sub_H[src_r, src_c] * cell_area
+                    # Limit flux by the local head difference as well as available
+                    # depth. Four simultaneous outflows cannot drain the cell or
+                    # reverse a nearly level surface in one time step.
+                    vol_avail = 0.20 * h_flow * cell_area
                     vol_transfer = np.minimum(q_flow * dt, vol_avail)
                     vol_transfer = np.where(flow_mask, vol_transfer, 0.0)
 
@@ -250,20 +261,22 @@ class Level1DiffusiveModel(BaseSimulationEngine):
             V[min_r:max_r, min_c:max_c] = sub_V_new
 
             # 5.4 Update Arrival Time
-            inundated_mask = (H >= arrival_threshold_m) & np.isnan(T_arr)
-            if np.any(inundated_mask):
-                T_arr[inundated_mask] = current_time_s / 60.0
+            local_arrival = T_arr[min_r:max_r, min_c:max_c]
+            inundated_mask = (sub_H_new >= arrival_threshold_m) & np.isnan(local_arrival)
+            local_arrival[inundated_mask] = current_time_s / 60.0
 
             current_time_s += dt
 
             # 5.5 Record State at Output Timesteps
             if current_time_s >= next_record_time_s and rec_idx < num_recorded - 1:
                 rec_idx += 1
+                inflow[rec_idx] = vol_step / dt
                 depth_array[rec_idx] = H.copy()
                 velocity_array[rec_idx] = V.copy()
                 next_record_time_s += output_interval_s
 
         if rec_idx < num_recorded - 1:
+            inflow[-1] = vol_step / dt
             depth_array[-1] = H.copy()
             velocity_array[-1] = V.copy()
 
@@ -318,6 +331,7 @@ class Level1DiffusiveModel(BaseSimulationEngine):
             depth_array=depth_array,
             velocity_array=velocity_array,
             arrival_time_array=T_arr,
+            inflow=inflow,
             solver_name=self.solver_name,
             solver_level=self.solver_level,
             execution_time_seconds=exec_duration_s,

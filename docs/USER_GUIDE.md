@@ -1,115 +1,44 @@
-# FloodLens — End-to-End User & Operational Guide
+# Using FloodLens
 
-**Document Version:** 1.0.0  
-**Status:** User Acceptance Demonstration Guide  
+## Explore an example
 
----
+Open the dashboard and select the basin name to switch runs. The first view shows an illustrative event on the Bhote Koshi. The four readings above the map reflect the selected frame. The settlement list summarizes risk across the entire run.
 
-## Welcome to FloodLens
+1. Press **Play** or drag the scrubber. The clock shows elapsed hours and minutes. Use the step buttons for individual frames. Playback advances one recorded frame at a time, and the spacing between records can vary.
+2. Switch between **Depth**, **Velocity** and **Arrival time**. Open **Layers** to see the flood extent, change the base map or hide individual overlays.
+3. Select a settlement on the map or in the risk list. The map shows its peak depth and first arrival time. Choose **Clear** to dismiss the readout.
+4. Use **Measure or inspect** to select a point, measure distance between two or more points or measure an area using at least three points. The ruler menu also offers **Record replay** on compatible browsers.
+5. Open **View results** for the chart and recorded values. Select a reading to inspect that frame.
 
-FloodLens is an interactive geospatial flood modeling and decision-support workspace. This guide provides a step-by-step walkthrough for operational users, emergency planners, and decision-makers.
+The terrain, light and dark base maps use bundled data. Satellite imagery and street maps need access to external services. If WebGL is unavailable, FloodLens switches to a 2D Leaflet map. Three-dimensional terrain and WebM canvas recording require a compatible WebGL browser.
 
----
+## Create a simulation
 
-## Step 1: System Readiness & Dashboard Overview
+1. Choose **New simulation** and select a study area. The basin fixes the source location, terrain grid and listed settlements.
+2. Select a failure mechanism. Set the water head, reservoir volume, breach width, formation time, simulation duration and Manning’s roughness. Volume is in millions of cubic metres. The estimated peak precedes the available-volume limit. **Reset values** restores the starting parameters.
+3. Select **This browser** or **FloodLens server**. Browser results stay on the current device and browser profile. Server storage requires the connected API described in the [setup instructions](../README.md).
+4. Review the inputs and choose **Run simulation**, then **Confirm and run**. Keep the tab open while the run finishes.
+5. Reopen saved runs from **Simulations**. Search by event, basin or ID. Filter by status or source. If the API started after the app, use **Refresh simulations**.
 
-1. Open FloodLens in your web browser (`http://localhost:5173`).
-2. Verify the Top Navigation system status badge displays:  
-   `● SYSTEM READY • DATABASE CONNECTED`.
-3. Review the Operational Dashboard:
-   - **System Operational Summary:** Total simulations run, active study area, peak inundation extent, and warning state.
-   - **Latest Simulation Snapshot:** Summary card for the most recent run with direct access to Analytical Overview and Map Explorer.
-   - **Recent Simulations Registry:** Quick table view of previous scenario runs.
+To compare input choices, create two runs in the same basin and vary one parameter. Open **Compare**, choose a baseline and a second run, then select **Compare**. The maps use each run's frame with the largest flooded area. Percentage changes use the baseline and show a dash when the baseline is zero.
 
----
+## Read exposure and warnings
 
-## Step 2: Running a New Flood Simulation
+**Impact** lists settlements by arrival, depth or name. A recorded depth of at least 0.1 m counts as exposure. The risk bands change at 0.3 m, 1 m and 2.5 m. A depth of at least 1 m combined with arrival in under 15 minutes also counts as critical. An unlisted settlement has no assessment. Roads and infrastructure appear where data exists.
 
-1. Click **"+ Run Simulation"** in the top navigation bar.
-2. **Step 1: Select Study Area:** Choose the canonical **Idukki Dam & Periyar River Catchment, Kerala, India**.
-3. **Step 2: Define Scenario:** Select scenario type (**Dam Break**, **Natural River Blockage**, **GLOF**, or **Water Release**) and set parameters:
-   - Initial Reservoir Water Level ($m$)
-   - Breach Width ($m$)
-   - Breach Formation Duration ($min$)
-   - Manning's Surface Roughness ($n$)
-4. **Step 3: Select Solver Level:** Select **Level 1 — 2D Cellular Diffusive Wave** (Level 2 SWE is labeled as planned/adapter-only).
-5. **Step 4: Review Parameters:** Confirm hydraulic settings and click **"Launch Simulation"**.
-6. **Launch Confirmation:** A confirmation window will appear summarizing the parameters. Click **"Confirm & Run"**.
+**Warnings** summarizes estimated exposure for the scenario. FloodLens sends no alerts. **Validation** explains the availability of independent observations. The examples use illustrative values. The Level 1 model is uncalibrated. Always use official sources for emergency decisions.
 
----
+## Save results
 
-## Step 3: Monitoring Simulation Execution
+Open **Export** after selecting the desired frame.
 
-1. The app automatically navigates to the **Simulation Progress Workspace**.
-2. View real-time stage progress:
-   - `Initializing Mesh & Spatial Rasters`
-   - `Executing Hydrodynamic Diffusive Wave Engine`
-   - `Vectorizing Inundation Extent & Contours`
-   - `Computing Settlement & Road Exposure`
-   - `Finalizing Database & GIS Exports`
-3. Upon completion ($100\%$), click **"Open Analytical Overview"** or **"Explore Interactive Map"**.
+| Format | Contents |
+| --- | --- |
+| GeoJSON | Flood polygons and map values for the selected frame in WGS84 |
+| KML | Polygon geometry for the selected frame, suitable for Google Earth |
+| Timeline JSON | Time, depth, velocity, flooded area and discharge across all frames |
+| Impact JSON | Settlement risk and available road information |
+| CSV | Settlement coordinates, peak depth, arrival time and risk classification |
+| Print current view | Open the browser print dialog, including Save as PDF where supported |
 
----
-
-## Step 4: Analytical Overview Workspace
-
-1. **Hydrodynamic Key Performance Indicators (KPIs):**
-   - Peak Flood Area ($km^2$)
-   - Maximum Water Depth ($m$)
-   - Maximum Flow Velocity ($m/s$)
-   - Earliest Wave Arrival Time ($min$)
-2. **Scientific Data Transparency Panel:** Review model solver specification, DEM resolution ($30\text{m}$ Copernicus), CRS projections (EPSG:32643 UTM), and dataset availability statuses.
-
----
-
-## Step 5: Interactive Flood Map Explorer
-
-1. Navigate to the **Map** tab.
-2. **Geospatial Layer Switching:** Toggle between:
-   - **Inundation Extent:** Vector polygon showing flooded zones ($h \ge 0.1\text{m}$).
-   - **Water Depth Head:** Color ramp from shallow ($< 0.5\text{m}$, light blue) to deep ($> 3.0\text{m}$, dark indigo).
-   - **Flow Velocity:** Color ramp representing surface water speed ($m/s$).
-   - **Arrival Time:** Spatial distribution of wave front arrival times ($min$).
-3. **Timeline Scrubber & Playback:**
-   - Click **Play** ($\triangleright$) to animate flood propagation across 5-minute timesteps.
-   - Adjust playback speed (**0.5x**, **1x**, **2x**).
-   - Drag the time scrubber to view any exact timestep (e.g., $15\text{ min}$, $30\text{ min}$).
-4. **Camera Controls:**
-   - **Fullscreen** ($\mathbf{\text{⛶}}$): Expand map to full browser width.
-   - **Zoom to Extent** ($\mathbf{\text{🔍}}$): Re-center viewport on the inundation zone.
-   - **Fit to Settlements** ($\mathbf{\text{📍}}$): Focus on impacted downstream communities.
-
----
-
-## Step 6: Results Analytics & Interpretation
-
-1. Navigate to the **Results** tab.
-2. Review the **"💡 How to Read Hydrodynamic Results"** guide explaining mass balance conservation error and peak velocity thresholds.
-3. Inspect temporal volume evolution charts and execution summary metrics.
-
----
-
-## Step 7: Impact Analytics & Early Warning Center
-
-1. **Settlement Risk Explorer:** View risk status (**SAFE**, **MODERATE**, **HIGH**, **CRITICAL**) for downstream communities (e.g., Cheruthoni Town, Periyar River Banks, Karimban Village).
-2. **Road Corridor Exposure:** Examine flooded road segments ($km$) and impassability status.
-3. **Warning Center:** Review actionable decision-support advisories organized by warning level.
-
----
-
-## Step 8: Scenario Comparison
-
-1. Navigate to **Compare** from the top menu or workspace navigation.
-2. Select **Run A (Baseline)** and **Run B (Comparison Scenario)**.
-3. Compare parameter differences, flood extent deltas ($\Delta km^2$), maximum depth deltas ($\Delta m$), and exposure differences.
-
----
-
-## Step 9: Exporting GIS Datasets
-
-1. Click **"Export"** in the simulation workspace navigation bar.
-2. **Export Modal Window:** Select available datasets:
-   - **GeoJSON Flood Extent** (`.geojson`)
-   - **Timeline Trajectory JSON** (`.json`)
-   - **Impact Summary JSON** (`.json`)
-3. Note that unsupported formats (**SHP**, **GeoTIFF**, **KML**, **PDF**) are labeled `"Unavailable"` to ensure clarity.
+**Record replay** saves the animated map canvas as a WebM video. HTML controls, settlement labels and surrounding panels are outside the recording.

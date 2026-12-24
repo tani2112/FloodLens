@@ -40,7 +40,8 @@ def export_simulation_gis_results(
     villages_path: str = "data/processed/villages.geojson",
     roads_path: str = "data/processed/roads.geojson",
     output_base_dir: str = "data/results",
-    depth_threshold_m: float = 0.10
+    depth_threshold_m: float = 0.10,
+    scenario_type: str = "dam_break"
 ) -> Dict[str, str]:
     """
     Executes end-to-end GIS processing on StandardGridResult and exports all spatial products to data/results/<simulation_id>/
@@ -86,6 +87,7 @@ def export_simulation_gis_results(
 
         timesteps_summary.append({
             "timestepIndex": idx,
+            "discharge": grid_result.inflow[idx] if grid_result.inflow is not None else None,
             "timeMin": round(float(t_min), 1),
             "floodAreaKm2": round(float(area_km2), 4),
             "maxDepthM": round(float(max_d), 2),
@@ -173,10 +175,10 @@ def export_simulation_gis_results(
 
     impact_summary_bundle = {
         "simulationId": sim_id,
-        "scenarioType": "dam_break",
+        "scenarioType": scenario_type,
         "modelLevel": grid_result.solver_level,
         "floodMetrics": {
-            "floodAreaKm2": grid_result.summary_stats.get("flood_area_km2", 0.0),
+            "floodAreaKm2": grid_result.summary_stats.get("total_flood_area_km2", 0.0),
             "maxDepthM": grid_result.summary_stats.get("max_depth_m", 0.0),
             "maxVelocityMs": grid_result.summary_stats.get("max_velocity_ms", 0.0),
             "arrivalTimeMin": grid_result.summary_stats.get("min_arrival_time_min", 0.0)
@@ -221,6 +223,8 @@ def export_simulation_gis_results(
         "solver_name": grid_result.solver_name,
         "solver_level": grid_result.solver_level,
         "execution_time_seconds": grid_result.execution_time_seconds,
+        "duration_hr": float(grid_result.grid_meta.timesteps[-1]) / 60,
+        "roads_affected_km": road_exposure["affectedRoadsLengthKm"],
         "depth_threshold_m": depth_threshold_m,
         "grid_meta": {
             "crs": grid_result.grid_meta.crs,

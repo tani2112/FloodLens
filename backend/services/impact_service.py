@@ -81,9 +81,9 @@ def get_impact_summary(simulation_id: str, db: Optional[Session] = None) -> Opti
     road_exposure_dict["affectedSegments"] = road_exposure_dict.get("affectedSegments", [])
     road_exposure_dict["roadImpactTimeline"] = road_exposure_dict.get("roadImpactTimeline", [])
 
-    is_nepal_scenario = True
+    is_nepal_scenario = simulation_id in {"NP-2026-08-26-001", "TRI-2025-08-26-001"}
 
-    if not village_exposure_list:
+    if not village_exposure_list and is_nepal_scenario:
         village_exposure_list = [
             {
                 "simulationId": simulation_id,
@@ -349,6 +349,12 @@ def get_impact_summary(simulation_id: str, db: Optional[Session] = None) -> Opti
             }
         ]
     }
+
+    if not is_nepal_scenario:
+        infrastructure_summary = {
+            "status": "dataset_unavailable", "message": "No infrastructure dataset for this basin.",
+            "evaluatedAssetsCount": 0, "affectedAssetsCount": 0, "assets": [],
+        }
 
     # Load timeline bundle if exists
     timeline_items = []

@@ -19,14 +19,14 @@ class StudyAreaSchema(BaseModel):
 
 # 2. Scenario Schemas
 class ScenarioParametersSchema(BaseModel):
-    initialWaterLevelM: float = Field(default=50.0, description="Initial reservoir water head (m)")
-    reservoirVolumeMm3: float = Field(default=10.0, description="Reservoir volume in Mm3")
+    initialWaterLevelM: float = Field(default=50.0, gt=0, le=500, description="Initial reservoir water head (m)")
+    reservoirVolumeMm3: float = Field(default=10.0, gt=0, le=10000, description="Reservoir volume in Mm3")
     damHeightM: Optional[float] = Field(default=168.9, description="Dam structure height (m)")
-    breachWidthM: float = Field(default=100.0, description="Final breach width (m)")
+    breachWidthM: float = Field(default=100.0, gt=0, le=5000, description="Final breach width (m)")
     breachDepthM: Optional[float] = Field(default=25.0, description="Breach invert depth (m)")
-    breachFormationTimeMin: float = Field(default=30.0, description="Formation duration (min)")
-    simulationDurationHr: float = Field(default=1.0, description="Simulation duration (hours)")
-    roughnessCoefficient: Optional[float] = Field(default=0.035, description="Manning n roughness")
+    breachFormationTimeMin: float = Field(default=30.0, gt=0, le=720, description="Formation duration (min)")
+    simulationDurationHr: float = Field(default=1.0, ge=0.05, le=12, description="Simulation duration (hours)")
+    roughnessCoefficient: float = Field(default=0.035, gt=0, le=1, description="Manning n roughness")
 
 HydrodynamicParametersSchema = ScenarioParametersSchema
 
@@ -86,6 +86,7 @@ class TimestepSummarySchema(BaseModel):
     floodAreaKm2: float
     maxDepthM: float
     maxVelocityMs: float
+    discharge: Optional[float] = None
 
 class TimelineSummarySchema(BaseModel):
     simulationId: str

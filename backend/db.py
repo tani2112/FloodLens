@@ -1,6 +1,4 @@
 import os
-import json
-import datetime
 import logging
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base
@@ -37,118 +35,48 @@ def init_db():
     
     db = SessionLocal()
     try:
-        canonical_id = "scen-nepal-glof"
-        existing_area = db.query(StudyAreaModel).filter(StudyAreaModel.id == canonical_id).first()
-        if not existing_area:
-            config_path = os.path.join("data", "config", "canonical_aoi.json")
-            if os.path.exists(config_path):
-                with open(config_path, "r", encoding="utf-8") as f:
-                    aoi_data = json.load(f)
-                
-                area = StudyAreaModel(
-                    id=aoi_data.get("id", canonical_id),
-                    name=aoi_data.get("name", "Lhende Khola & Bhote Koshi / Trishuli River Catchment"),
-                    description=aoi_data.get("description", "Canonical AOI for Nepal Himalayan GLOF & Flash Flood Simulation"),
-                    bbox=aoi_data.get("bbox", [85.20, 27.90, 85.50, 28.40]),
-                    river=aoi_data.get("river", "Bhote Koshi / Trishuli River"),
-                    dam_or_blockage=aoi_data.get("dam_or_blockage", "Rasuwagadhi Dam & Lhende Khola Barrier Lake"),
-                    dem_dataset=aoi_data.get("dem_dataset", "Copernicus DEM 30m / SRTM 30m Nepal Himalayas"),
-                    satellite_dataset=aoi_data.get("satellite_dataset", "Sentinel-1 / Sentinel-2 / PlanetScope")
+        from gis.basins import BASINS
+        for basin in BASINS.values():
+            if db.get(StudyAreaModel, basin["id"]) is None:
+                db.add(StudyAreaModel(
+                    id=basin["id"], name=basin["name"], bbox=basin["bounds"],
+                    description=basin["location"], river=basin["river"],
+                    dam_or_blockage=basin["origin"],
+                    dem_dataset=f'Mapzen terrain, {basin["cell"]} m screening grid',
+                    satellite_dataset=None,
+                ))
+        db.flush()
+        for key, scenario_id, kind in [
+            ("IN", "scen-idukki-default", "dam_break"), ("NP", "scen-nepal-glof", "glof")
+        ]:
+            if not db.get(ScenarioModel, scenario_id):
+                db.add(ScenarioModel(
+                    id=scenario_id, study_area_id=BASINS[key]["id"], type=kind,
+                    parameters={"initialWaterLevelM": 38, "reservoirVolumeMm3": 14.6,
+                                "breachWidthM": 85, "breachFormationTimeMin": 18,
+                                "simulationDurationHr": 0.5, "roughnessCoefficient": 0.035}
+                ))
+        db.flush()
+        # Older builds marked sample records as active solver jobs indefinitely.
+        for sample_id in ("NP-2026-08-26-001", "TRI-2025-08-26-001"):
+            sample = db.get(SimulationModel, sample_id)
+            if sample is None:
+                frames = BASINS["NP"]["frames"]
+                sample = SimulationModel(id=sample_id, scenario_id="scen-nepal-glof", model_level="level1",
+                                         status="completed", stage="Completed", stage_percent=100, data_source="demo")
+                sample.result = SimulationResultModel(
+                    id=f"res-{sample_id}", simulation_id=sample_id, data_source="demo",
+                    flood_area_km2=max(f["area"] for f in frames), max_depth_m=max(f["depth"] for f in frames),
+                    max_velocity_ms=max(f["velocity"] for f in frames), duration_hr=frames[-1]["minute"] / 60,
+                    arrival_time_min=min(p["arrival"] for p in BASINS["NP"]["places"]), roads_affected_km=12.6
                 )
-                db.add(area)
-                db.commit()
-
-        # Seed canonical scenario
-        default_scen_id = "scen-nepal-glof"
-        existing_scen = db.query(ScenarioModel).filter(ScenarioModel.id == default_scen_id).first()
-        if not existing_scen:
-            scen = ScenarioModel(
-                id=default_scen_id,
-                study_area_id=canonical_id,
-                type="glof",
-                parameters={
-                    "initialWaterLevelM": 75.0,
-                    "reservoirVolumeMm3": 15.0,
-                    "breachWidthM": 120.0,
-                    "breachFormationTimeMin": 20.0,
-                    "simulationDurationHr": 2.25,
-                    "roughnessCoefficient": 0.045
-                },
-                created_at=datetime.datetime.now(datetime.timezone.utc).isoformat()
-            )
-            db.add(scen)
-            db.commit()
-
-        # Seed Nepal study area
-        nepal_id = "nepal-bhotekoshi"
-        existing_nepal = db.query(StudyAreaModel).filter(StudyAreaModel.id == nepal_id).first()
-        if not existing_nepal:
-            area_nepal = StudyAreaModel(
-                id=nepal_id,
-                name="Nepal Himalayas — Lhende Khola to Bhote Koshi Flash Flood",
-                description="Extreme flood caused by a large ice/rock avalanche creating a temporary landslide dam/barrier lake, followed by sudden failure and release of water, mud, rocks and debris downstream through Timure, Rasuwagadhi, and Syabrubesi.",
-                bbox=[85.20, 27.80, 85.50, 28.30],
-                river="Lhende Khola → Bhote Koshi River Corridor",
-                dam_or_blockage="Ice/Rock Avalanche Temporary Landslide Dam (Breach Point)",
-                dem_dataset="ALOS PALSAR 12.5m / Copernicus DEM",
-                satellite_dataset="Sentinel-1 SAR / Sentinel-2 MSI"
-            )
-            db.add(area_nepal)
-            db.commit()
-
-        # Seed Nepal scenario
-        nepal_scen_id = "scen-nepal-glof"
-        existing_nepal_scen = db.query(ScenarioModel).filter(ScenarioModel.id == nepal_scen_id).first()
-        if not existing_nepal_scen:
-            scen_nepal = ScenarioModel(
-                id=nepal_scen_id,
-                study_area_id=nepal_id,
-                type="glof",
-                parameters={
-                    "initialWaterLevelM": 75.0,
-                    "reservoirVolumeMm3": 15.0,
-                    "breachWidthM": 120.0,
-                    "breachFormationTimeMin": 20.0,
-                    "simulationDurationHr": 2.0,
-                    "roughnessCoefficient": 0.045
-                },
-                created_at=datetime.datetime.now(datetime.timezone.utc).isoformat()
-            )
-            db.add(scen_nepal)
-            db.commit()
-
-        # Seed Nepal simulation runs
-        for np_sim_id in ["NP-2026-08-26-001", "TRI-2025-08-26-001"]:
-            existing_np_sim = db.query(SimulationModel).filter(SimulationModel.id == np_sim_id).first()
-            if not existing_np_sim:
-                sim_np = SimulationModel(
-                    id=np_sim_id,
-                    scenario_id=nepal_scen_id,
-                    model_level="level1",
-                    status="running" if np_sim_id == "NP-2026-08-26-001" else "completed",
-                    stage="Level 1 Hydrodynamic Wave Routing (72%)",
-                    stage_percent=72.0 if np_sim_id == "NP-2026-08-26-001" else 100.0,
-                    data_source="dem_raster",
-                    created_at=datetime.datetime.now(datetime.timezone.utc).isoformat()
-                )
-                db.add(sim_np)
-                db.commit()
-
-                sim_res = SimulationResultModel(
-                    id=f"res-{np_sim_id}",
-                    simulation_id=np_sim_id,
-                    flood_area_km2=42.30,
-                    max_depth_m=7.20,
-                    max_velocity_ms=5.40,
-                    arrival_time_min=18.0,
-                    duration_hr=2.25,
-                    roads_affected_km=14.5,
-                    mass_balance_error_percent=0.08,
-                    execution_time_seconds=18.4,
-                    data_source="simulated"
-                )
-                db.add(sim_res)
-                db.commit()
+                db.add(sample)
+            elif sample.data_source == "dem_raster" and sample.scenario_id == "scen-nepal-glof":
+                sample.status, sample.stage_percent, sample.stage = "completed", 100, "Completed"
+                sample.data_source = "demo"
+                if sample.result:
+                    sample.result.data_source = "demo"
+        db.commit()
 
     except Exception as e:
         db.rollback()

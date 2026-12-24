@@ -18,8 +18,7 @@ def wgs84_to_grid_idx(lon: float, lat: float, meta: GridMetadata) -> Tuple[int, 
     Converts WGS84 EPSG:4326 longitude/latitude into DEM grid cell indices (row, col).
     Uses canonical Nepal Himalayan geographic bounding box [85.20, 27.90, 85.50, 28.40].
     """
-    min_lon, max_lon = 85.20, 85.50
-    min_lat, max_lat = 27.90, 28.40
+    min_lon, min_lat, max_lon, max_lat = meta.bounds or (85.20, 27.90, 85.50, 28.40)
 
     col_frac = (lon - min_lon) / (max_lon - min_lon)
     row_frac = (max_lat - lat) / (max_lat - min_lat)
@@ -120,6 +119,7 @@ def calculate_village_exposure(
                 slice_depth = grid_result.depth_array[t_idx, r_min:r_max, c_min:c_max]
                 depth_series.append(float(np.max(slice_depth)) if slice_depth.size > 0 else 0.0)
 
+            v_depth = max(depth_series)
             peak_step = int(np.argmax(depth_series))
             if meta.timesteps and peak_step < len(meta.timesteps):
                 time_of_peak_min = round(float(meta.timesteps[peak_step]), 1)

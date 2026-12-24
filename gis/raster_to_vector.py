@@ -81,6 +81,30 @@ def polygonize_flood_extent(
             }
         }
 
+    if meta.bounds:
+        # Preserve actual wet cells and their values instead of a bounding rectangle.
+        west, south, east, north = meta.bounds
+        dx, dy = (east - west) / meta.width, (north - south) / meta.height
+        features = []
+        for r, c in zip(*np.where(mask)):
+            x, y = west + c * dx, north - r * dy
+            ring = [[round(float(a), 7), round(float(b), 7)] for a, b in (
+                (x, y), (x, y-dy), (x+dx, y-dy), (x+dx, y), (x, y))]
+            arrival = grid_result.arrival_time_array[r, c]
+            features.append({
+                "type": "Feature",
+                "geometry": {"type": "Polygon", "coordinates": [ring]},
+                "properties": {
+                    "depth": round(float(depth_grid[r, c]), 3),
+                    "velocity": round(float(grid_result.velocity_array[ts_idx, r, c]), 3),
+                    "arrival": round(float(arrival), 2) if np.isfinite(arrival) else None,
+                },
+            })
+        return {"type": "FeatureCollection", "features": features, "properties": {
+            "simulation_id": grid_result.simulation_id, "timestep_index": ts_idx,
+            "total_area_km2": inundated_count * meta.cell_size ** 2 / 1e6,
+        }}
+
     # 2. Extract Connected Component Bounding Boxes / Grid Clusters
     # Group neighboring wet cells into bounding box polygons for clean GeoJSON representation
     wet_rows, wet_cols = np.where(mask)
@@ -170,12 +194,12 @@ def generate_flood_layer_descriptors(
         },
         {
             "simulationId": sim_id,
-            "kind": "raster",
+            "kind": "vector",
             "layerType": "depth",
             "timestepMin": timestep_min,
             "source": {
                 "type": "geojson",
-                "url": f"/api/v1/simulations/{sim_id}/rasters/depth?timestep={ts_idx}"
+                "url": f"/api/v1/simulations/{sim_id}/files/flood_extent_t{ts_idx}.geojson"
             },
             "legend": {
                 "unit": "m",
@@ -190,12 +214,12 @@ def generate_flood_layer_descriptors(
         },
         {
             "simulationId": sim_id,
-            "kind": "raster",
+            "kind": "vector",
             "layerType": "velocity",
             "timestepMin": timestep_min,
             "source": {
                 "type": "geojson",
-                "url": f"/api/v1/simulations/{sim_id}/rasters/velocity?timestep={ts_idx}"
+                "url": f"/api/v1/simulations/{sim_id}/files/flood_extent_t{ts_idx}.geojson"
             },
             "legend": {
                 "unit": "m/s",
@@ -209,12 +233,12 @@ def generate_flood_layer_descriptors(
         },
         {
             "simulationId": sim_id,
-            "kind": "raster",
+            "kind": "vector",
             "layerType": "arrivalTime",
             "timestepMin": timestep_min,
             "source": {
                 "type": "geojson",
-                "url": f"/api/v1/simulations/{sim_id}/rasters/arrival_time"
+                "url": f"/api/v1/simulations/{sim_id}/files/flood_extent_t{ts_idx}.geojson"
             },
             "legend": {
                 "unit": "min",

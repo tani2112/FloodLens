@@ -22,6 +22,8 @@ from backend.models.database import SimulationResultModel, SimulationModel
 
 def get_simulation_result_dir(simulation_id: str) -> str:
     """Returns canonical directory path for simulation results."""
+    if simulation_id == "sim-level1-default":
+        simulation_id = "sim-idukki-l1-canonical"
     return os.path.abspath(os.path.join("data", "results", simulation_id))
 
 def simulation_exists(simulation_id: str, db: Optional[Session] = None) -> bool:
@@ -103,6 +105,14 @@ def get_simulation_timeline(simulation_id: str, db: Optional[Session] = None) ->
                 timesteps=[TimestepSummarySchema(**ts) for ts in t_data.get("timesteps", [])],
                 dataSource=t_data.get("data_source", "unknown")
             )
+
+    if simulation_id in ("NP-2026-08-26-001", "TRI-2025-08-26-001"):
+        from gis.basins import BASINS
+        return TimelineSummarySchema(simulationId=simulation_id, dataSource="demo", timesteps=[
+            TimestepSummarySchema(timestepIndex=i, timeMin=f["minute"], floodAreaKm2=f["area"],
+                                  maxDepthM=f["depth"], maxVelocityMs=f["velocity"], discharge=f["discharge"])
+            for i, f in enumerate(BASINS["NP"]["frames"])
+        ])
 
     # Derived fallback timeline for pre-existing runs matching actual simulation duration
     result_kpis = get_flood_results(simulation_id, db)
@@ -189,6 +199,10 @@ def get_warning_alerts(simulation_id: str, db: Optional[Session] = None) -> Opti
 
     exp_path = os.path.join(get_simulation_result_dir(simulation_id), "exposure.json")
     if not os.path.exists(exp_path):
+        if simulation_id in ("NP-2026-08-26-001", "TRI-2025-08-26-001"):
+            from gis.warning_engine import generate_warning_alerts
+            sites = [s.model_dump() for s in get_exposure_results(simulation_id, db)]
+            return [WarningSchema(**w) for w in generate_warning_alerts(sites, simulation_id)]
         return []
 
     with open(exp_path, "r", encoding="utf-8") as f:
@@ -209,13 +223,15 @@ def get_safe_result_file_path(simulation_id: str, filename: str, db: Optional[Se
     if not os.path.exists(base_dir):
         return None
 
+    if os.path.basename(filename) != filename or os.path.basename(simulation_id) != simulation_id:
+        return None
     safe_name = os.path.basename(filename)
     target_path = os.path.abspath(os.path.join(base_dir, safe_name))
 
     if not target_path.startswith(base_dir):
         return None
 
-    if os.path.exists(target_path):
+    if os.path.isfile(target_path):
         return target_path
 
     return None

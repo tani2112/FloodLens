@@ -19,6 +19,7 @@ class GridMetadata:
     origin_y: float = 1127000.0
     timesteps: List[float] = field(default_factory=lambda: [0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 45.0, 60.0])
     nodata_value: float = -9999.0
+    bounds: Optional[List[float]] = None
 
 @dataclass
 class StandardGridResult:
@@ -32,6 +33,7 @@ class StandardGridResult:
     # 2D NumPy Array [height, width]
     arrival_time_array: Optional[np.ndarray] = None
     
+    inflow: Optional[List[float]] = None
     solver_name: str = "AbstractEngine"
     solver_level: str = "level1"
     execution_time_seconds: float = 0.0
@@ -69,10 +71,17 @@ class HydrodynamicSimulationEngine:
         model = Level1DiffusiveModel()
         scenario_config = {
             "simulation_id": self.config.simulation_id or "sim-level1-default",
+            "breach_type": self.config.scenario_type,
+            "breach_width_m": self.config.breach_width_m,
             "initial_water_level_m": self.config.initial_head_m,
             "reservoir_volume_m3": self.config.storage_volume_mm3 * 1e6,
             "breach_formation_time_s": self.config.breach_formation_time_min * 60.0,
             "simulation_duration_min": self.config.simulation_duration_hr * 60.0,
             "roughness_coefficient": self.config.manning_n
         }
-        return model.run(scenario_config=scenario_config, dem_raster_path="data/processed/dem.tif")
+        from gis.basins import AREAS, grid_config
+        scenario_config.update(grid_config(AREAS[self.config.aoi_id]))
+        # Keep long runs bounded while always capturing the requested end time.
+        scenario_config["output_interval_min"] = self.config.simulation_duration_hr * 60 / 24
+        scenario_config["time_step_s"] = 5.0
+        return model.run(scenario_config=scenario_config, dem_raster_path="")

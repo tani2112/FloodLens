@@ -56,24 +56,7 @@ def get_scenario(scenario_id: str, db: Optional[Session] = None) -> Optional[Sce
     if scenario_id in _IN_MEMORY_SCENARIOS:
         return _IN_MEMORY_SCENARIOS[scenario_id]
     
-    # Auto-seed fallback scenario for any ID matching nepal/glof
-    fallback = ScenarioSchema(
-        id=scenario_id or "scen-nepal-glof",
-        studyAreaId="scen-nepal-glof",
-        type="glof",
-        parameters={
-            "initialWaterLevelM": 38.0,
-            "reservoirVolumeMm3": 14.6,
-            "breachWidthM": 85.0,
-            "breachFormationTimeMin": 18.0,
-            "simulationDurationHr": 2.25,
-            "roughnessCoefficient": 0.035,
-            "calculatedPeakDischargeM3s": 18760.0
-        },
-        createdAt=datetime.datetime.now(datetime.timezone.utc).isoformat()
-    )
-    _IN_MEMORY_SCENARIOS[scenario_id] = fallback
-    return fallback
+    return None
 
 get_scenario_by_id = get_scenario
 

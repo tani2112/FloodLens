@@ -169,8 +169,10 @@ def create_and_run_simulation(data: SimulationCreateSchema, db: Optional[Session
         grid_result = engine.run_simulation()
         logger.info(f"[{sim_id}] Level 1 2D hydrodynamic solver complete. Exporting GIS result layers...")
 
+        from gis.basins import AREAS, exposure_layers
+        villages, roads = exposure_layers(AREAS[scenario.studyAreaId])
         export_paths = export_simulation_gis_results(
-            grid_result=grid_result
+            grid_result, villages, roads, scenario_type=scenario.type
         )
         results_dir = os.path.dirname(export_paths["metadata"])
 
@@ -246,6 +248,7 @@ def create_and_run_simulation(data: SimulationCreateSchema, db: Optional[Session
         logger.error(f"[{sim_id}] Simulation failed during execution: {e}", exc_info=True)
         sim_schema.status = "failed"
         if db:
+            db.rollback()
             sim_model = db.query(SimulationModel).filter(SimulationModel.id == sim_id).first()
             if sim_model:
                 sim_model.status = "failed"

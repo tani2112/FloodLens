@@ -1,0 +1,160 @@
+{
+  "roads": {
+    "simulationId": "NP-2026-08-26-001",
+    "totalNetworkLengthKm": 27.1,
+    "affectedRoadsLengthKm": 12.6,
+    "unaffectedLengthKm": 14.5,
+    "affectedPercent": 46.5,
+    "affectedSegmentsCount": 3,
+    "firstTimestepAffectedMin": 5.0,
+    "peakAffectedRoadLengthKm": 12.6,
+    "affectedSegments": [
+      {
+        "roadId": "rd-np-001",
+        "name": "Pasang Lhamu Highway (NH-34 Corridor)",
+        "highwayType": "trunk_highway",
+        "lengthKm": 18.5,
+        "affectedLengthKm": 8.2,
+        "affectedPercent": 44.3,
+        "maxDepthM": 7.5,
+        "maxVelocityMs": 13.5,
+        "arrivalTimeMin": 5.0,
+        "severity": "CRITICAL"
+      },
+      {
+        "roadId": "rd-np-002",
+        "name": "Timure Dry Port Access Corridor",
+        "highwayType": "secondary",
+        "lengthKm": 3.2,
+        "affectedLengthKm": 2.8,
+        "affectedPercent": 87.5,
+        "maxDepthM": 6.8,
+        "maxVelocityMs": 11.2,
+        "arrivalTimeMin": 12.0,
+        "severity": "CRITICAL"
+      },
+      {
+        "roadId": "rd-np-003",
+        "name": "Syabrubesi Local Feeder Road",
+        "highwayType": "tertiary",
+        "lengthKm": 5.4,
+        "affectedLengthKm": 1.6,
+        "affectedPercent": 29.6,
+        "maxDepthM": 3.8,
+        "maxVelocityMs": 6.4,
+        "arrivalTimeMin": 20.0,
+        "severity": "HIGH"
+      }
+    ]
+  },
+  "assets": [
+    {
+      "simulationId": "NP-2026-08-26-001",
+      "assetId": "infra-np-001",
+      "assetType": "dam",
+      "name": "Rasuwagadhi Hydroelectric Power Dam & Spillway",
+      "coordinates": [
+        85.378,
+        28.267
+      ],
+      "maxDepthM": 8.4,
+      "maxVelocityMs": 14.2,
+      "arrivalTimeMin": 5.0,
+      "exposed": true,
+      "warningLevel": "critical",
+      "exposureTier": "CRITICAL",
+      "operationalStatus": "High Inundation & Debris Overtopping",
+      "category": "Critical Infrastructure"
+    },
+    {
+      "simulationId": "NP-2026-08-26-001",
+      "assetId": "infra-np-002",
+      "assetType": "bridge",
+      "name": "Rasuwagadhi International Border Bridge",
+      "coordinates": [
+        85.377,
+        28.266
+      ],
+      "maxDepthM": 8.4,
+      "maxVelocityMs": 14.2,
+      "arrivalTimeMin": 5.0,
+      "exposed": true,
+      "warningLevel": "critical",
+      "exposureTier": "CRITICAL",
+      "operationalStatus": "Deck Submerged & Structural Scour Risk",
+      "category": "Bridges & River Crossings"
+    },
+    {
+      "simulationId": "NP-2026-08-26-001",
+      "assetId": "infra-np-003",
+      "assetType": "freight_terminal",
+      "name": "Timure Customs Freight Terminal & Dry Port",
+      "coordinates": [
+        85.375,
+        28.243
+      ],
+      "maxDepthM": 6.8,
+      "maxVelocityMs": 11.5,
+      "arrivalTimeMin": 12.0,
+      "exposed": true,
+      "warningLevel": "critical",
+      "exposureTier": "CRITICAL",
+      "operationalStatus": "Inundated Customs Yard & Severe Debris Deposition",
+      "category": "Critical Infrastructure"
+    },
+    {
+      "simulationId": "NP-2026-08-26-001",
+      "assetId": "infra-np-004",
+      "assetType": "bridge",
+      "name": "Timure River Crossing Bridge",
+      "coordinates": [
+        85.374,
+        28.242
+      ],
+      "maxDepthM": 6.8,
+      "maxVelocityMs": 11.5,
+      "arrivalTimeMin": 12.0,
+      "exposed": true,
+      "warningLevel": "critical",
+      "exposureTier": "CRITICAL",
+      "operationalStatus": "Deck Overtopped & Impaired",
+      "category": "Bridges & River Crossings"
+    },
+    {
+      "simulationId": "NP-2026-08-26-001",
+      "assetId": "infra-np-005",
+      "assetType": "utility_health",
+      "name": "Syabrubesi Electrical Substation & Health Post",
+      "coordinates": [
+        85.337,
+        28.161
+      ],
+      "maxDepthM": 3.2,
+      "maxVelocityMs": 5.5,
+      "arrivalTimeMin": 22.0,
+      "exposed": true,
+      "warningLevel": "warning",
+      "exposureTier": "HIGH",
+      "operationalStatus": "Power Grid Off-Line & Emergency Relocation",
+      "category": "Critical Infrastructure"
+    },
+    {
+      "simulationId": "NP-2026-08-26-001",
+      "assetId": "infra-np-006",
+      "assetType": "bridge",
+      "name": "Syabrubesi Highway Suspension Bridge",
+      "coordinates": [
+        85.336,
+        28.16
+      ],
+      "maxDepthM": 4.5,
+      "maxVelocityMs": 7.8,
+      "arrivalTimeMin": 20.0,
+      "exposed": true,
+      "warningLevel": "warning",
+      "exposureTier": "HIGH",
+      "operationalStatus": "Abutments Submerged & Traffic Closed",
+      "category": "Bridges & River Crossings"
+    }
+  ]
+}
