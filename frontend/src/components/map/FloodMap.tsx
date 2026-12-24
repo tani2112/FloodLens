@@ -392,8 +392,8 @@ export function FloodMap({
         <div className="credits">
           {base === 'satellite'
             ? 'Tiles © Esri'
-            : base === 'osm'
-              ? '© OpenStreetMap contributors'
+            : base === 'streets'
+              ? 'Esri · HERE · © OpenStreetMap contributors'
               : 'Terrain © Mapzen'}
         </div>
         {(tool || report || error) && (

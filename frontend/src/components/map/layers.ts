@@ -4,7 +4,7 @@ import { blank } from './geometry';
 export const bases = {
   terrain: 'Terrain',
   satellite: 'Satellite (online)',
-  osm: 'Streets (online)',
+  streets: 'Streets (online)',
   light: 'Light',
   dark: 'Dark',
 };
@@ -34,7 +34,8 @@ export type MapProps = {
 export const tiles = {
   satellite:
     'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-  osm: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  streets:
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
 };
 export function marker(run: Run, i: number, onSelect: () => void) {
   const p = run.places[i];

@@ -190,7 +190,7 @@ export default function MapCanvas(props: MapProps) {
     map.setPaintProperty('terrain', 'raster-saturation', muted ? -0.92 : 0);
     map.setPaintProperty('terrain', 'raster-brightness-min', base === 'light' ? 0.46 : 0);
     map.setPaintProperty('terrain', 'raster-brightness-max', base === 'dark' ? 0.36 : 1);
-    if (base === 'satellite' || base === 'osm') {
+    if (base === 'satellite' || base === 'streets') {
       map.addSource('online', { type: 'raster', tiles: [tiles[base]], tileSize: 256, maxzoom: 18 });
       map.addLayer({ id: 'online', source: 'online', type: 'raster' }, 'river');
     }

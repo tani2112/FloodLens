@@ -375,7 +375,15 @@ export function Resources({ cases }: { cases?: boolean }) {
           <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">
             elevation contributors
           </a>
-          . Online maps use Esri World Imagery and ©{' '}
+          . Online layers use{' '}
+          <a href="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer">
+            Esri World Imagery
+          </a>{' '}
+          and{' '}
+          <a href="https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer">
+            Esri World Street Map
+          </a>
+          . Street data includes Esri, HERE, Garmin, USGS, the GIS User Community and ©{' '}
           <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.
         </p>
         <Link to="/case-studies/bhotekoshi-trishuli">

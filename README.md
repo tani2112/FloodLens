@@ -51,7 +51,7 @@ The basin catalogue in [basins.json](frontend/src/data/basins.json) provides bou
 - Elevation and shaded relief derive from [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) in Terrarium format. See the [source credits and licenses](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) for NASA, USGS and other contributors.
 - Each `.bin` file contains resampled elevations with depressions filled for four-neighbour routing. Values are little-endian signed 16-bit metres in row-major order, north to south and west to east, across the catalogue's WGS84 bounds.
 - The relief images have their own wider bounds. The drainage overlays are inferred from topography. Surveyed river channels may differ.
-- Optional online imagery comes from Esri World Imagery and street tiles from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The local relief remains available if those services cannot load.
+- Optional maps use [Esri World Imagery](https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer) and [Esri World Street Map](https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer), including HERE, Garmin, USGS and © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The local relief remains available if those services cannot load.
 
 ## Verification
 
