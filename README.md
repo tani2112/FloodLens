@@ -26,6 +26,12 @@ npm run dev
 
 Open [localhost:5173](http://localhost:5173). The examples and browser simulations work without a Python server. A Web Worker computes new runs, then IndexedDB stores them for this browser profile and site. Clearing site data removes these runs. Download any results you need to keep.
 
+## Deploy on Render
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/tani2112/FloodLens/tree/feat/floodlens-simulation-upgrades)
+
+Review the [Blueprint](render.yaml) and choose **Deploy** in your Render workspace. It publishes the upgraded branch as a static site with browser simulations, map tiles and offline playback. Saved runs are local to the new site. The Python API and database are optional and deployed separately. Auto-deploys are disabled, so you can choose when to publish future changes.
+
 ## Connect the optional API
 
 In a second terminal at the repository root, start the Python 3.12 service.
