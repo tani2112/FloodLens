@@ -141,12 +141,26 @@ test('3D terrain stays lazy and playback returns to the same frame in 2D', async
   await page.getByRole('link', { name: '3D view' }).click();
   await expect(page.locator('.scene canvas')).toBeVisible({ timeout: 25000 });
   await button(page, 'Source').click();
-  await page.getByLabel('Simulation time').fill('3');
+  const timeline = page.getByLabel('Simulation time');
+  await timeline.fill('3');
+  await expect(timeline).toHaveValue('3');
+  // A software renderer may advance several frames between Playwright polls.
+  // Record changes in the page to check the first step and the actual paused frame.
+  await timeline.evaluate((input) => {
+    const observer = new MutationObserver(() => {
+      input.dataset.firstStep = (input as HTMLInputElement).value;
+      observer.disconnect();
+    });
+    observer.observe(input, { attributes: true, attributeFilter: ['value'] });
+  });
   await button(page, 'Play').click();
-  await expect(page.getByLabel('Simulation time')).toHaveValue('4', { timeout: 10000 });
+  await expect(timeline).toHaveAttribute('data-first-step', '4', { timeout: 10000 });
   await button(page, 'Pause').click();
+  await expect(button(page, 'Play')).toBeVisible();
+  const paused = await timeline.inputValue();
+  expect(Number(paused)).toBeGreaterThan(3);
   await page.getByRole('link', { name: '2D', exact: true }).click();
-  await expect(page.locator('.scrub')).toHaveValue('4');
+  await expect(page.locator('.scrub')).toHaveValue(paused);
   expect(errors).toEqual([]);
 });
 
