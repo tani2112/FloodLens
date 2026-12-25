@@ -14,7 +14,7 @@ export async function readFacilities(file: File, basin: Basin): Promise<Facility
   const [w, s, e, n] = basin.bounds;
   return data.features.map((f, i) => {
     const coords = f.geometry?.coordinates,
-      { name, category } = f.properties ?? {};
+      { name, category, population, source } = f.properties ?? {};
     if (
       f.type !== 'Feature' ||
       f.geometry?.type !== 'Point' ||
@@ -31,6 +31,24 @@ export async function readFacilities(file: File, basin: Basin): Promise<Facility
       throw Error(
         'Check point ' + (i + 1) + ' for a name, category and coordinates in the selected basin.'
       );
-    return { name: name.trim(), category: category.trim(), coords };
+    if (
+      population !== undefined &&
+      (!Number.isSafeInteger(population) ||
+        population < 0 ||
+        population > 1e8 ||
+        typeof source !== 'string' ||
+        !source.trim() ||
+        source.length > 200)
+    )
+      throw Error(
+        'Population counts require a nonnegative whole number and source, up to 200 characters.'
+      );
+    return {
+      population,
+      source: typeof source === 'string' ? source.slice(0, 200) : undefined,
+      name: name.trim(),
+      category: category.trim(),
+      coords,
+    };
   });
 }

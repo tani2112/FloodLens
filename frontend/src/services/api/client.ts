@@ -90,7 +90,14 @@ export async function serverPage(
   sort = 'Newest',
   project = ''
 ) {
-  const params = new URLSearchParams({ q, status, sort, project, page: String(page), size: String(size) });
+  const params = new URLSearchParams({
+    q,
+    status,
+    sort,
+    project,
+    page: String(page),
+    size: String(size),
+  });
   const res = await request<{
     items: (Simulation & Pick<Scenario, 'type' | 'studyAreaId'>)[];
     pages: number;
@@ -100,7 +107,9 @@ export async function serverPage(
 }
 export async function registry(connected: boolean) {
   const local: (RecordInfo | undefined)[] = await keys<string>()
-    .then((k) => Promise.all(k.filter((i) => String(i).startsWith('info:')).map((i) => get<RecordInfo>(i))))
+    .then((k) =>
+      Promise.all(k.filter((i) => String(i).startsWith('info:')).map((i) => get<RecordInfo>(i)))
+    )
     .catch(() => []);
   const server = connected ? (await serverPage(1, 20)).items : [];
   return [...server, ...local.filter((i): i is RecordInfo => !!i)]
@@ -108,7 +117,9 @@ export async function registry(connected: boolean) {
     .concat(samples);
 }
 export async function loadRun(id: string): Promise<Run> {
-  const example = samples.find((s) => s.id === id || (id === 'TRI-2025-08-26-001' && s.basin.key === 'NP'));
+  const example = samples.find(
+    (s) => s.id === id || (id === 'TRI-2025-08-26-001' && s.basin.key === 'NP')
+  );
   if (example) return example;
   if (id.startsWith('local-')) {
     const info = await get<Run>('run:' + id);
@@ -144,7 +155,8 @@ export async function loadRun(id: string): Promise<Run> {
       firstExposure: s.firstExposureMin,
       arrival: s.arrivalTimeMin ?? null,
     })),
-    facilities: impact.infrastructureMetrics.assets.map((a) => ({
+    facilities: impact.infrastructureMetrics.assets.map((a, i) => ({
+      ...(scenario.parameters.facilities as unknown as Run['facilities'])?.[i],
       name: a.name,
       category: a.assetType,
       coords: a.coordinates,
@@ -158,8 +170,9 @@ export async function loadRun(id: string): Promise<Run> {
   };
 }
 export async function launch(draft: Draft, progress: (n: number) => void) {
-  const basin = basins.find((b) => b.key === draft.basin)!;
+  const basin = draft.custom ?? basins.find((b) => b.key === draft.basin)!;
   if (draft.mode === 'server') {
+    if (draft.custom) throw Error('Custom grids run in this browser only.');
     const scenario = await request<Scenario>('/scenarios', {
       studyAreaId: basin.id,
       projectId: draft.projectId,
@@ -168,7 +181,7 @@ export async function launch(draft: Draft, progress: (n: number) => void) {
     });
     const sim = await request<Simulation>('/simulations/queue', {
       scenarioId: scenario.id,
-      modelLevel: 'level1',
+      modelLevel: draft.level ?? 'level1',
     });
     return sim.id;
   }
@@ -206,6 +219,6 @@ export async function launch(draft: Draft, progress: (n: number) => void) {
     release: draft.release,
   };
   await set('run:' + meta.id, { ...meta, ...result });
-  await set('info:' + meta.id, { ...meta, release: undefined });
+  await set('info:' + meta.id, { ...meta, basin: { ...basin, custom: undefined }, release: undefined });
   return meta.id;
 }

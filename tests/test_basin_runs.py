@@ -70,7 +70,7 @@ class BasinRuns(unittest.TestCase):
         self.assertEqual(dry.analysis["cumulativeAreaKm2"], 0)
         config.release = {"points": [[0, 100], [90, 300], [180, 100]]}
         run = HydrodynamicSimulationEngine(config).run_simulation()
-        self.assertEqual(run.analysis["peaks"]["discharge"], 300)
+        self.assertAlmostEqual(run.analysis["peaks"]["discharge"], 300 - 200 / 90)
         self.assertAlmostEqual(run.depth_array[-1].sum() * run.grid_meta.cell_size**2, 36000)
         config.release = {"points": [[0, 1], [1, 2]]}
         with self.assertRaises(ValueError):
@@ -98,5 +98,5 @@ class BasinRuns(unittest.TestCase):
         result = client.get(path + "/impact").json()
         self.assertEqual(result["infrastructureMetrics"]["evaluatedAssetsCount"], 1)
         self.assertGreater(result["infrastructureMetrics"]["assets"][0]["maxDepthM"], 0)
-        self.assertEqual(result["floodMetrics"]["analysis"]["peaks"]["discharge"], 300)
+        self.assertAlmostEqual(result["floodMetrics"]["analysis"]["peaks"]["discharge"], 300 - 500 / 90)
         self.assertEqual(client.get(path + "/layers?timestep=0").json()[0]["timestepMin"], 0)

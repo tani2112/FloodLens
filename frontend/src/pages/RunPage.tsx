@@ -1,3 +1,6 @@
+import { RouteStudy } from '../components/common/RouteStudy';
+import { Stations } from '../components/common/Stations';
+import { Sensitivity } from '../components/common/Sensitivity';
 import { Observation } from '../components/common/Observation';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
@@ -12,7 +15,6 @@ import {
   clock,
   fmt,
   metrics,
-  nepal,
   peak,
   risk,
   levels,
@@ -21,7 +23,7 @@ import {
   type Run,
   type Variable,
 } from '../data/model';
-import { assets } from '../data/nepal-impact.json';
+import { Impact } from '../components/common/Impact';
 import type { SimulationStatus } from '../types';
 
 const Twin = lazy(() => import('../components/twin/Twin'));
@@ -154,7 +156,7 @@ export function Report({ run, tab }: { run: Run; tab: string }) {
           run={run}
           index={index}
           onChange={set}
-          initial={Object.hasOwn(vars, variable) ? variable : 'depth'}
+          initial={Object.hasOwn(vars, variable) ? variable : 'velocity'}
         />
       )}
       {tab === 'overview' && (
@@ -166,7 +168,8 @@ export function Report({ run, tab }: { run: Run; tab: string }) {
               <p>
                 {run.source === 'Example'
                   ? 'This illustrative replay uses sample readings and a schematic flood corridor.'
-                  : 'Level 1 uses a simplified diffusive wave model and resampled terrain. Each map cell represents ' +
+                  : (run.analysis?.model ?? 'Screening model') +
+                    ' · Uncalibrated. Each grid cell represents approximately ' +
                     basin.cell +
                     ' m.'}
               </p>
@@ -194,6 +197,7 @@ export function Report({ run, tab }: { run: Run; tab: string }) {
               </Link>
             </div>
           </div>
+          <Sensitivity run={run} />
           {run.parameters && (
             <div className="panel pad">
               <h2>Model inputs</h2>
@@ -296,170 +300,17 @@ export function Report({ run, tab }: { run: Run; tab: string }) {
           </div>
         </>
       )}
-      {tab === 'impact' && <Impact run={run} index={index} set={set} />}
+      {tab === 'validation' && <Stations run={run} />}
+
+      {tab === 'impact' && (
+        <>
+          <Impact run={run} index={index} set={set} />
+          <RouteStudy run={run} />
+        </>
+      )}
       {tab === 'warnings' && <Warnings run={run} />}
       {tab === 'validation' && <Validation run={run} index={index} set={set} />}
     </div>
-  );
-}
-function Impact({ run, index, set }: { run: Run; index: number; set: (n: number) => void }) {
-  const [tab, change] = useState('Settlements'),
-    [query, search] = useState(''),
-    [filter, choose] = useState(''),
-    [sort, order] = useState('Arrival');
-  const [picked, focus] = useState(-2);
-  const rows = run.places
-    .filter((p) => p.name.toLowerCase().includes(query.toLowerCase()) && (!filter || risk(p) === filter))
-    .sort((a, b) =>
-      sort === 'Arrival'
-        ? (a.arrival ?? Infinity) - (b.arrival ?? Infinity)
-        : sort === 'Depth'
-          ? b.depth - a.depth
-          : a.name.localeCompare(b.name)
-    );
-  return (
-    <>
-      <div className="toolbar">
-        {['Settlements', 'Roads', 'Infrastructure', 'Exposure map'].map((t) => (
-          <button className={'btn ' + (t === tab ? 'primary' : '')} key={t} onClick={() => change(t)}>
-            {t}
-          </button>
-        ))}
-      </div>
-      {tab === 'Settlements' && (
-        <>
-          <div className="toolbar">
-            <input
-              type="search"
-              placeholder="Search settlements"
-              aria-label="Search settlements"
-              value={query}
-              onChange={(e) => search(e.target.value)}
-            />
-            <select value={filter} aria-label="Filter risk" onChange={(e) => choose(e.target.value)}>
-              <option value="">All risks</option>
-              {levels.map((l) => (
-                <option key={l}>{l}</option>
-              ))}
-            </select>
-            <select value={sort} aria-label="Sort settlements" onChange={(e) => order(e.target.value)}>
-              {['Arrival', 'Depth', 'Name'].map((k) => (
-                <option key={k} value={k}>
-                  Sort by {k.toLowerCase()}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="panel table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Settlement</th>
-                  <th>Arrival</th>
-                  <th>First ≥ 0.1 m</th>
-                  <th>Peak depth</th>
-                  <th>Peak velocity</th>
-                  <th>Risk</th>
-                  <th>Location</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((p) => (
-                  <tr key={p.name}>
-                    <td>{p.name}</td>
-                    <td>{p.arrival === null ? '—' : fmt(p.arrival, 1) + ' min'}</td>
-                    <td>{p.firstExposure == null ? '—' : clock(p.firstExposure)}</td>
-                    <td>{fmt(p.depth, 2)} m</td>
-                    <td>{p.velocity == null ? '—' : fmt(p.velocity, 2) + ' m/s'}</td>
-                    <td>
-                      <span className={'badge ' + risk(p)}>{risk(p)}</span>
-                    </td>
-                    <td>
-                      <button
-                        className="link"
-                        onClick={() => {
-                          focus(run.places.indexOf(p));
-                          change('Exposure map');
-                        }}
-                      >
-                        Show on map <MapPinned />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!rows.length && <p className="pad">No settlement matches these filters.</p>}
-          </div>
-          <p>
-            Settlement points are illustrative. Computed runs use the peak depth in a 5 × 5 cell window.
-            Arrival marks the first 5 cm crossing. Population estimates require census data.
-          </p>
-        </>
-      )}
-      {tab === 'Exposure map' && (
-        <FloodMap run={run} selected={picked} onSelect={focus} index={index} onChange={set} />
-      )}
-      {tab === 'Roads' && (
-        <div className="panel pad stack">
-          <h2>Road exposure</h2>
-          {run.roads?.totalNetworkLengthKm ? (
-            <>
-              <p>
-                {fmt(run.roads.affectedRoadsLengthKm, 2)} km affected across{' '}
-                {fmt(run.roads.totalNetworkLengthKm, 2)} km of sample roads assessed.
-              </p>
-              {run.roads.affectedSegments.map((s) => (
-                <div className="between" key={s.name}>
-                  {s.name}
-                  <strong>{fmt(s.affectedLengthKm, 2)} km</strong>
-                </div>
-              ))}
-            </>
-          ) : (
-            <p>No road dataset is available for this run.</p>
-          )}
-        </div>
-      )}
-      {tab === 'Infrastructure' && (
-        <div className="panel pad stack">
-          <h2>Infrastructure exposure</h2>
-          {run.facilities?.length ? (
-            <>
-              <small>User-supplied points · maximum depth in each site’s cell over the full run</small>
-              {run.facilities.map((a, i) => (
-                <div className="between" key={i}>
-                  <button
-                    className="link"
-                    onClick={() => {
-                      focus(run.places.length + i);
-                      change('Exposure map');
-                    }}
-                  >
-                    {a.name} <MapPinned />
-                  </button>
-                  <span>
-                    {a.category} · {fmt(a.depth, 2)} m ·{' '}
-                    {a.arrival === null ? 'No arrival' : clock(a.arrival)}
-                  </span>
-                </div>
-              ))}
-            </>
-          ) : run.id === nepal.example ? (
-            assets.map((a) => (
-              <div className="between" key={a.assetId}>
-                <strong>{a.name}</strong>
-                <span>
-                  {a.maxDepthM} m · {a.arrivalTimeMin} min
-                </span>
-              </div>
-            ))
-          ) : (
-            <p>No bridge or infrastructure dataset is available for this run.</p>
-          )}
-        </div>
-      )}
-    </>
   );
 }
 function Warnings({ run }: { run: Run }) {
@@ -518,7 +369,19 @@ function Validation({ run, index, set }: { run: Run; index: number; set: (i: num
         <Observation run={run} index={index} set={set} />
       </div>
       <div className="panel pad">
-        <h2>Run checks</h2>
+        <h2>Data quality and run checks</h2>
+        <p>
+          {run.analysis
+            ? 'Uncalibrated · compare against a reviewed observation before drawing conclusions.'
+            : 'Illustration · no independent accuracy score'}
+        </p>
+        <p>
+          {run.basin.cell} m grid · {run.places.length} illustrative settlements ·{' '}
+          {run.facilities?.length ?? 0} uploaded sites
+        </p>
+        {run.analysis?.injectedM3 !== undefined && (
+          <p>Released volume · {fmt(run.analysis.injectedM3, 1)} m³</p>
+        )}
         <dl>
           <dt>Recorded frames</dt>
           <dd>{run.frames.length}</dd>
@@ -603,7 +466,7 @@ function Provenance({ run }: { run: Run }) {
           </dl>
           <small>
             {a
-              ? 'Approximate square cells on a geographic grid. Arrival at 5 cm, inundation at 10 cm. Velocities are capped screening estimates.'
+              ? 'Approximate square cells on a geographic grid. Arrival at 5 cm, inundation at 10 cm. Velocity estimates depend on the solver.'
               : 'Illustrative or legacy data. No verified full-step statistics.'}
           </small>
           <Link to="/about">Model assumptions and limitations</Link>

@@ -1,8 +1,19 @@
+import { VelocityKey } from '../map/VelocityKey';
+import { Breach } from './Breach';
 import { Component, useEffect, useState, type ReactNode } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { Link } from 'react-router-dom';
 import { Pause, Play, RotateCcw, Map } from 'lucide-react';
-import { clock, fmt, vars, palette, maxValue, type Run, type Flood, type Variable } from '../../data/model';
+import {
+  clock,
+  fmt,
+  vars,
+  palette,
+  maxValue,
+  type Run,
+  type Flood,
+  type Variable,
+} from '../../data/model';
 import { frameData, blank } from '../map/geometry';
 import { FloodMap } from '../map/FloodMap';
 import { loadElevation } from '../../services/terrain';
@@ -24,17 +35,25 @@ function Viewer({ run, index, onChange }: Props) {
   const [data, setData] = useState<{ index: number; grid: Flood }>();
   const [info, inspect] = useState('');
   const [playing, play] = useState(false);
-  const [variable, select] = useState<Variable>('depth');
+  const [variable, select] = useState<Variable>('velocity');
   const [options, toggle] = useState({
     Infrastructure: true,
     Water: true,
+    Buildings: true,
     River: true,
+    Gradients: false,
     Settlements: true,
     Source: true,
   });
   const [opacity, fade] = useState(0.96);
   const [exaggeration, scale] = useState(1.5);
-  const [preset, view] = useState({ name: 'Basin' });
+  const [preset, view] = useState<{ name: string; coords?: number[] }>({ name: 'Basin' });
+  const [coverage, report] = useState('');
+  const sites = [
+    { name: run.basin.origin, coords: run.basin.route[0] },
+    ...run.places,
+    ...(run.facilities ?? []),
+  ];
   const end = run.frames.length - 1;
   useEffect(() => {
     const abort = new AbortController();
@@ -92,7 +111,7 @@ function Viewer({ run, index, onChange }: Props) {
               frameloop="demand"
               dpr={[1, 1.5]}
               gl={{ antialias: true, alpha: true }}
-              camera={{ fov: 46, near: 0.01, far: 150 }}
+              camera={{ fov: 46, near: 0.001, far: 150 }}
               onCreated={({ gl }) =>
                 gl.domElement.addEventListener('webglcontextlost', () => fail('Graphics context lost.'), {
                   once: true,
@@ -100,6 +119,7 @@ function Viewer({ run, index, onChange }: Props) {
               }
             >
               <Scene
+                coverage={report}
                 {...{ run, z, variable, options, opacity, exaggeration, preset, inspect }}
                 data={ready ? data.grid : blank()}
               />
@@ -122,12 +142,16 @@ function Viewer({ run, index, onChange }: Props) {
               <strong>
                 {vars[variable]} {unit} · {run.source === 'Example' ? 'Illustrative' : 'Modelled'}
               </strong>
-              <div className="ramp">
-                {palette[variable].map((c) => (
-                  <span key={c} style={{ background: c }} />
-                ))}
-              </div>
-              {unit && (
+              {variable === 'velocity' ? (
+                <VelocityKey />
+              ) : (
+                <div className="ramp">
+                  {palette[variable].map((c) => (
+                    <span key={c} style={{ background: c }} />
+                  ))}
+                </div>
+              )}
+              {variable !== 'velocity' && unit && (
                 <div className="ticks">
                   <span>0</span>
                   <span>{fmt(maxValue(run, variable), 2)}</span>
@@ -135,7 +159,10 @@ function Viewer({ run, index, onChange }: Props) {
               )}
             </div>
           )}
-          <small className="credits">Terrain © Mapzen</small>
+          <small className="credits">
+            {preset.coords && options.Buildings && 'OpenFreeMap · © OpenStreetMap · '}
+            {run.basin.custom?.source ?? 'Terrain © Mapzen'}
+          </small>
         </div>
         <div className="row twin-time">
           <IconButton
@@ -178,10 +205,76 @@ function Viewer({ run, index, onChange }: Props) {
       </section>
       <aside className="panel pad stack">
         <h2>3D digital twin</h2>
+        <label>
+          Focus on buildings
+          <select
+            aria-label="Focus on buildings"
+            value={preset.coords ? sites.findIndex((p) => p.coords === preset.coords) : ''}
+            onChange={(e) => {
+              if (!e.target.value) {
+                view({ name: 'Basin' });
+                return;
+              }
+              const site = sites[+e.target.value];
+              view({ name: site.name, coords: site.coords });
+              scale(1);
+              fade(0.54);
+              toggle({ ...options, Buildings: true });
+            }}
+          >
+            <option value="">Whole basin</option>
+            {sites.map((site, i) => (
+              <option value={i} key={i}>
+                {site.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {preset.coords && options.Buildings && (
+          <small role="status">
+            {coverage}. OpenStreetMap coverage varies. Water is shown at {run.basin.cell} m grid
+            resolution or as illustrative strips in replays.
+          </small>
+        )}
+        <Breach run={run} index={index} />
+        <div className="stack">
+          <div className="between">
+            <small>Frame maximum</small>
+            <strong>{fmt(run.frames[index].depth, 2)} m</strong>
+          </div>
+          <div className="water-level">
+            <i style={{ width: (100 * run.frames[index].depth) / maxValue(run, 'depth') + '%' }} />
+          </div>
+          {run.frames[index].discharge !== null && (
+            <>
+              <div className="between">
+                <small>Source discharge</small>
+                <strong>{fmt(run.frames[index].discharge, 1)} m³/s</strong>
+              </div>
+              <div className="water-level">
+                <i
+                  style={{
+                    width:
+                      (100 * run.frames[index].discharge!) /
+                        Math.max(1, ...run.frames.map((f) => f.discharge ?? 0)) +
+                      '%',
+                  }}
+                />
+              </div>
+            </>
+          )}
+          {options.Gradients && (
+            <small>
+              {run.source === 'Browser' && run.analysis?.version === 'level1-1.2'
+                ? 'Arrows show net outgoing transfer direction for this step.'
+                : 'Arrows point down the estimated water surface between wet cells. Momentum may carry flow elsewhere.'}
+            </small>
+          )}
+        </div>
         <small>
           {run.source === 'Example'
             ? 'Illustrative flood corridor on real terrain. Run a simulation for cell-level results.'
-            : 'Level 1 · Water depth draped over interpolated elevations. Heights use the same vertical scale.'}
+            : 'Simulated water depth draped over interpolated elevations. Heights use the same vertical scale.'}
         </small>
         <label className="between">
           Flood layer
@@ -217,7 +310,12 @@ function Viewer({ run, index, onChange }: Props) {
         </label>
         <div className="two">
           {(Object.keys(options) as (keyof typeof options)[])
-            .filter((k) => k !== 'Infrastructure' || run.facilities?.length)
+            .filter(
+              (k) =>
+                (k !== 'Gradients' || run.analysis) &&
+                (k !== 'River' || !run.basin.custom) &&
+                (k !== 'Infrastructure' || run.facilities?.length)
+            )
             .map((k) => (
               <label key={k} className="check">
                 <input
@@ -225,7 +323,7 @@ function Viewer({ run, index, onChange }: Props) {
                   checked={options[k]}
                   onChange={() => toggle({ ...options, [k]: !options[k] })}
                 />
-                {k}
+                {k === 'Gradients' ? 'Flow direction' : k}
               </label>
             ))}
         </div>

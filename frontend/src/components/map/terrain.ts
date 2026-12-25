@@ -66,3 +66,17 @@ maplibregl.addProtocol('basin', (request, callback) => {
     },
   };
 });
+
+import { contextTile } from './context';
+maplibregl.addProtocol('context', (request, callback) => {
+  const controller = new AbortController();
+  const [, x, y] = request.url.split('://')[1].split('/');
+  contextTile(+x, +y, controller.signal)
+    .then((bytes) => {
+      if (!controller.signal.aborted) callback(null, bytes);
+    })
+    .catch((err) => {
+      if (!controller.signal.aborted) callback(err);
+    });
+  return { cancel: () => controller.abort() };
+});

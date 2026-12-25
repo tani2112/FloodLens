@@ -33,9 +33,11 @@ export function surface(b: Basin, z: Int16Array) {
       r = Math.floor(y),
       a = x - c,
       d = y - r;
+    // Match the two triangles of each PlaneGeometry cell exactly.
     const elevation =
-      (corner(c, r) * (1 - a) + corner(c + 1, r) * a) * (1 - d) +
-      (corner(c, r + 1) * (1 - a) + corner(c + 1, r + 1) * a) * d;
+      a + d <= 1
+        ? corner(c, r) * (1 - a - d) + corner(c + 1, r) * a + corner(c, r + 1) * d
+        : corner(c + 1, r + 1) * (a + d - 1) + corner(c + 1, r) * (1 - d) + corner(c, r + 1) * (1 - a);
     return new Vector3((u - 0.5) * width, (elevation - base + depth) * scale, (v - 0.5) * height);
   }
   function inspect(x: number, y: number) {
@@ -71,19 +73,66 @@ export function waterGeometry(grid: Surface, run: Run, data: Flood, variable: Va
   const position: number[] = [],
     colors: number[] = [];
   const geometry = new BufferGeometry();
-  for (const { geometry: g, properties: p } of data.features) {
+  const owners: number[] = [];
+  for (const [index, { geometry: g, properties: p }] of data.features.entries()) {
     const value = variable === 'extent' ? 1 : p[variable];
     const color = new Color(value == null ? '#8d99a9' : shade(run, variable, value));
     const ring = g.coordinates[0];
-    // Both the released cell polygons and the labelled demo strips are quads.
-    for (const i of [0, 1, 2, 0, 2, 3]) {
-      const [x, y] = ring[i];
-      const v = grid.point(x, y, p.depth);
-      position.push(v.x, v.y, v.z);
-      colors.push(color.r, color.g, color.b);
+    function triangle(a: Vector3, b: Vector3, c: Vector3) {
+      owners.push(index);
+      for (const v of [a, b, c]) {
+        position.push(v.x, v.y, v.z);
+        colors.push(color.r, color.g, color.b);
+      }
+    }
+    const points = ring.slice(0, 4).map(([lon, lat]) => grid.point(lon, lat, p.depth));
+    if (run.source !== 'Example') {
+      // Split along the same north-east to south-west diagonal as the terrain.
+      const [a, b, c, d] = points;
+      if ((a.x - c.x) * (a.z - c.z) < 0) {
+        triangle(a, b, c);
+        triangle(a, c, d);
+      } else {
+        triangle(a, b, d);
+        triangle(b, c, d);
+      }
+      continue;
+    }
+    // Replay strips span many DEM cells. Resample their interiors onto relief.
+    const splits = (i: number, j: number, k: number, l: number) =>
+      Math.min(
+        12,
+        Math.max(
+          1,
+          Math.ceil(
+            Math.max(points[i].distanceTo(points[j]), points[k].distanceTo(points[l])) /
+              (grid.scale * run.basin.cell * 0.45)
+          )
+        )
+      );
+    const cols = splits(0, 1, 3, 2),
+      rows = splits(0, 3, 1, 2);
+    let prev: Vector3[] = [];
+    for (let j = 0; j <= rows; j++) {
+      const row: Vector3[] = [];
+      for (let i = 0; i <= cols; i++) {
+        const u = i / cols,
+          v = j / rows;
+        const coord = (axis: number) =>
+          (1 - v) * ((1 - u) * ring[0][axis] + u * ring[1][axis]) +
+          v * ((1 - u) * ring[3][axis] + u * ring[2][axis]);
+        row.push(grid.point(coord(0), coord(1), p.depth));
+        if (j && i) {
+          triangle(prev[i - 1], prev[i], row[i]);
+          triangle(prev[i - 1], row[i], row[i - 1]);
+        }
+      }
+      prev = row;
     }
   }
+  geometry.userData.owners = owners;
   geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
   return geometry;
 }

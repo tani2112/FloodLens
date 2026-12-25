@@ -13,11 +13,9 @@ import {
   type Run,
   type Metric,
   type RecordInfo,
-  type Variable,
-  vars,
   nepal,
 } from '../data/model';
-import { FloodMap } from '../components/map/FloodMap';
+import { ComparePlayback } from '../components/map/ComparePlayback';
 export function SimulationsPage() {
   const [params] = useSearchParams();
   const project = params.get('project') || '';
@@ -170,7 +168,11 @@ export function SimulationsPage() {
                   <Link to={pathFor(r.id, 'map')}>Map</Link>
                   <Link to={pathFor(r.id, 'results')}>Results</Link>
                   <Link to={pathFor(r.id, 'impact')}>Impact</Link>
-                  <Link to={'/comparison?runA=' + r.id} title="Compare run" aria-label={'Compare ' + r.id}>
+                  <Link
+                    to={'/comparison?runA=' + r.id}
+                    title="Compare run"
+                    aria-label={'Compare ' + r.id}
+                  >
                     <GitCompareArrows />
                   </Link>
                 </div>
@@ -233,17 +235,31 @@ export function SimulationsPage() {
   );
 }
 export function StudyAreasPage({ cases = false }: { cases?: boolean }) {
+  const [filter, search] = useState('');
   return (
     <div className="stack">
       <h1>{cases ? 'Case studies' : 'Study areas'}</h1>
       {cases && (
         <p>
-          Explore five illustrative replays. Timings, flood boundaries and exposure values are examples for
-          testing the model interface.
+          Explore five illustrative replays. Timings, flood boundaries and exposure values are examples
+          for testing the model interface.
         </p>
       )}
+      <input
+        type="search"
+        aria-label="Search study areas"
+        placeholder="Search by river, dam or settlement"
+        value={filter}
+        onChange={(e) => search(e.target.value)}
+      />
       <div className="cards">
         {basins
+          .filter((b) =>
+            [b.river, b.name, b.origin, b.location, ...b.places.map((p) => p.name)]
+              .join(' ')
+              .toLowerCase()
+              .includes(filter.toLowerCase())
+          )
           .filter((b) => !cases || b.example)
           .map((b) => (
             <article className="panel area-card" key={b.id}>
@@ -290,7 +306,9 @@ export function ComparisonPage() {
   const [params] = useSearchParams();
   const { runs } = useWorkspace(),
     navigate = useNavigate();
-  const options = runs.filter((s) => s.status === 'completed').map((r) => ({ id: r.id, title: label(r) }));
+  const options = runs
+    .filter((s) => s.status === 'completed')
+    .map((r) => ({ id: r.id, title: label(r) }));
   const [a, setA] = useState(idA || params.get('runA') || nepal.example);
   const [b, setB] = useState(idB || params.get('runB') || '');
   for (const id of [a, b]) if (id && !options.some((s) => s.id === id)) options.push({ id, title: id });
@@ -352,14 +370,15 @@ export function ComparisonPage() {
 }
 function Difference({ a, b }: { a: string; b: string }) {
   const left = useRun(a),
-    right = useRun(b),
-    [v, set] = useState<Variable>('depth');
+    right = useRun(b);
   if (!left.run) return left.state;
   if (!right.run) return right.state;
   const l = left.run,
     r = right.run;
   const values: [string, (x: Run) => number][] = (Object.keys(metrics) as Metric[])
-    .filter((k) => k !== 'discharge' || (l.frames[0].discharge !== null && r.frames[0].discharge !== null))
+    .filter(
+      (k) => k !== 'discharge' || (l.frames[0].discharge !== null && r.frames[0].discharge !== null)
+    )
     .map((k) => [metrics[k].title + ' (' + metrics[k].unit + ')', (x) => peak(x, k)]);
   values.push(
     ['Settlements exposed', (x) => x.places.filter((p) => risk(p) !== 'None').length],
@@ -367,7 +386,8 @@ function Difference({ a, b }: { a: string; b: string }) {
     ['Duration (min)', (x) => x.frames.at(-1)!.minute]
   );
   values.push(['Final area (km²)', (x) => x.frames.at(-1)!.area]);
-  if (l.analysis && r.analysis) values.push(['Ever inundated (km²)', (x) => x.analysis!.cumulativeAreaKm2]);
+  if (l.analysis && r.analysis)
+    values.push(['Ever inundated (km²)', (x) => x.analysis!.cumulativeAreaKm2]);
   if (l.roads?.totalNetworkLengthKm && r.roads?.totalNetworkLengthKm)
     values.push(['Roads affected (km)', (x) => x.roads!.affectedRoadsLengthKm]);
   return (
@@ -410,33 +430,7 @@ function Difference({ a, b }: { a: string; b: string }) {
           </tbody>
         </table>
       </div>
-      <div className="between">
-        <h2>Peak extent frames</h2>
-        <select aria-label="Map layer" value={v} onChange={(e) => set(e.target.value as Variable)}>
-          {Object.entries(vars).map(([k, title]) => (
-            <option value={k} key={k}>
-              {title}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="two">
-        {[l, r].map((run, i) => (
-          <div className="stack" key={i}>
-            <div className="between">
-              <Link to={pathFor(run.id)}>{label(run)}</Link>
-              <Source run={run} />
-            </div>
-            <FloodMap
-              compact
-              run={run}
-              index={run.frames.findIndex((f) => f.area === peak(run, 'area'))}
-              initial={v}
-              onChange={() => {}}
-            />
-          </div>
-        ))}
-      </div>
+      <ComparePlayback a={l} b={r} />
     </>
   );
 }
@@ -448,16 +442,17 @@ export function Resources({ cases }: { cases?: boolean }) {
       <div className="panel pad stack">
         <h2>Explore flood scenarios</h2>
         <p>
-          Choose a basin with the dashboard title, then use the play button or drag the time slider. Select
-          a settlement to locate it. The readings follow the selected frame and the risk list summarizes the
-          full run.
+          Choose a basin with the dashboard title, then use the play button or drag the time slider.
+          Select a settlement to locate it. The readings follow the selected frame and the risk list
+          summarizes the full run.
         </p>
         <h2>How the model works</h2>
         <p>
-          Level 1 spreads water across a grid using elevation differences, a Manning velocity estimate and a
-          capped flux to each neighbouring cell. The flow rate is constrained by the available water. Values
-          represent coarse screening estimates. Structures, debris transport and local drainage can change
-          the actual flood path.
+          The experimental Level 2 server solver evolves depth and horizontal momentum. Level 1 spreads
+          water across a grid using elevation differences, a Manning velocity estimate and a capped flux
+          to each neighbouring cell. The flow rate is constrained by the available water. Values represent
+          coarse screening estimates. Structures, debris transport and local drainage can change the
+          actual flood path.
         </p>
         <h2>Reading the results</h2>
         <p>
@@ -467,8 +462,9 @@ export function Resources({ cases }: { cases?: boolean }) {
         </p>
         <p>
           Depths from 0.1 m are counted as exposed. Risk rises at 0.3 m, 1 m and 2.5 m. Water reaching 1 m
-          with arrival under 15 minutes also triggers critical risk. Sample infrastructure is illustrative.
-          A validation score requires a time-matched mask. Use official sources for safety decisions.
+          with arrival under 15 minutes also triggers critical risk. Sample infrastructure is
+          illustrative. A validation score requires a time-matched mask. Use official sources for safety
+          decisions.
         </p>
         <h2>Terrain and maps</h2>
         <p>

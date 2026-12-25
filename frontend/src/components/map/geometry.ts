@@ -11,14 +11,14 @@ export function frameData(run: Run, i: number): Promise<Flood> {
     rows,
   } = run.basin;
   const grid = blank();
-  for (const [id, depth, velocity, arrival] of run.cells![i]) {
+  for (const [id, depth, velocity, arrival, flowX, flowY] of run.cells![i]) {
     const x = w + ((id % cols) * (e - w)) / cols,
       y = n - (Math.floor(id / cols) * (n - s)) / rows;
     const x2 = x + (e - w) / cols,
       y2 = y - (n - s) / rows;
     grid.features.push({
       type: 'Feature',
-      properties: { depth, velocity, arrival },
+      properties: { depth, velocity, arrival, ...(flowX == null ? {} : { flowX, flowY }) },
       geometry: {
         type: 'Polygon',
         coordinates: [
@@ -63,21 +63,27 @@ function illustration(run: Run, i: number) {
     return [x + r * dy, y - r * dx * 0.84];
   }
   for (let j = 1; j < count; j++) {
-    for (const s of [1, 0.78, 0.57, 0.37, 0.19]) {
-      const a = edge(j - 1, -1, s),
-        b = edge(j, -1, s),
-        c = edge(j, 1, s),
-        d = edge(j - 1, 1, s);
-      const power = (1.16 - s) * (0.82 + 0.18 * Math.sin(j * 0.25));
-      data.features.push({
-        type: 'Feature',
-        properties: {
-          depth: f.depth * power,
-          velocity: f.velocity * power,
-          arrival: run.frames.at(-1)!.minute * (j / route.length) ** 1.65,
-        },
-        geometry: { type: 'Polygon', coordinates: [[a, b, c, d, a]] },
-      });
+    // Adjacent bands share edges. Overlapping ribbons would mix speed colours.
+    const bands = [1, 0.78, 0.57, 0.37, 0.19, 0];
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < bands.length - 1; k++) {
+        const outer = bands[k],
+          inner = bands[k + 1];
+        const a = edge(j - 1, side, outer),
+          b = edge(j, side, outer),
+          c = edge(j, side, inner),
+          d = edge(j - 1, side, inner);
+        const power = (1.16 - outer) * (0.82 + 0.18 * Math.sin(j * 0.25));
+        data.features.push({
+          type: 'Feature',
+          properties: {
+            depth: f.depth * power,
+            velocity: f.velocity * power,
+            arrival: run.frames.at(-1)!.minute * (j / route.length) ** 1.65,
+          },
+          geometry: { type: 'Polygon', coordinates: [[a, b, c, d, a]] },
+        });
+      }
     }
   }
   return data;

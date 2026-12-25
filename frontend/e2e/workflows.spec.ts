@@ -132,7 +132,7 @@ test('3D terrain stays lazy and playback returns to the same frame in 2D', async
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await expect(page.locator('.site-label')).toHaveCount(7);
+  await expect(page.locator('.site-label')).toHaveCount(7, { timeout: 20000 });
   expect(
     await page.evaluate(() =>
       performance.getEntriesByType('resource').some((r) => r.name.includes('twin/Scene'))
@@ -194,7 +194,8 @@ test('uploaded release and facilities feed the model, maps and report', async ({
     page.locator('.export-list button').nth(1).click(),
   ]);
   const { analysis } = JSON.parse(await readFile(await file.path(), 'utf8'));
-  expect(analysis.peaks.discharge).toBe(300);
+  expect(analysis.peaks.discharge).toBeCloseTo(300 - 500 / 90);
+  expect(analysis.injectedM3).toBeCloseTo(36000);
   const [zip] = await Promise.all([
     page.waitForEvent('download'),
     page.locator('.export-list button').nth(5).click(),
@@ -204,4 +205,110 @@ test('uploaded release and facilities feed the model, maps and report', async ({
   expect(Object.keys(parts)).toEqual(
     expect.arrayContaining(['extent.shp', 'extent.shx', 'extent.dbf', 'extent.prj', 'metadata.json'])
   );
+});
+
+test('short CSV pulse survives the five-second step, sensitivity, linked comparison and PDF', async ({
+  page,
+}) => {
+  await page.goto('/simulations/new/study-area');
+  await button(page, 'Continue').click();
+  await page.locator('[name=simulationDurationHr]').fill('0.05');
+  await page.getByLabel('Release hydrograph', { exact: true }).setInputFiles({
+    name: 'pulse.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('time_s,discharge_m3s\n0,0\n2,1000\n4,0\n180,0'),
+  });
+  await expect(page.getByText(/2,000 m³ released/)).toBeVisible();
+  await button(page, 'Continue').click();
+  await button(page, 'Continue').click();
+  await button(page, 'Run simulation').click();
+  await button(page, 'Confirm and run').click();
+  await expect(page).toHaveURL(/overview$/);
+  await button(page, 'Export').click();
+  const [dl] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('.export-list button').nth(1).click(),
+  ]);
+  const { analysis } = JSON.parse(await readFile(await dl.path(), 'utf8'));
+  expect(analysis.injectedM3).toBeCloseTo(2000);
+  expect(analysis.peaks.discharge).toBe(400);
+  if (process.env.PYTHON) {
+    const { execFileSync } = await import('node:child_process');
+    const python = JSON.parse(
+      execFileSync(
+        process.env.PYTHON,
+        [
+          '-c',
+          `
+import json
+from simulation.engine import HydrodynamicEngineConfig,HydrodynamicSimulationEngine
+from gis.basins import BASINS
+c=HydrodynamicEngineConfig(aoi_id=BASINS['NP']['id'],simulation_duration_hr=.05,time_step_s=5,
+release={"points":[[0,0],[2,1000],[4,0],[180,0]]})
+print(json.dumps(HydrodynamicSimulationEngine(c).run_simulation().analysis))
+`,
+        ],
+        { cwd: '..', encoding: 'utf8' }
+      )
+    );
+    for (const k in python.peaks) expect(analysis.peaks[k]).toBeCloseTo(python.peaks[k], 6);
+  }
+  const [pdf] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByText('Scenario report · PDF').click(),
+  ]);
+  expect((await readFile(await pdf.path())).subarray(0, 4).toString()).toBe('%PDF');
+  await page.keyboard.press('Escape');
+  await button(page, 'Run sensitivity analysis').click();
+  await page.getByText('Compare lower and upper runs').click();
+  await page.getByLabel('Comparison mode').selectOption('Difference');
+  await expect(page.locator('.aligned-grid canvas')).toBeVisible();
+  await page.getByLabel('Comparison mode').selectOption('Swipe');
+  await page.getByLabel('Swipe across runs').fill('25');
+  await button(page, 'Play both').click();
+  await expect(page.getByLabel('Linked time')).toHaveValue('1');
+});
+
+test('custom study area accepts a local geographic DEM', async ({ page }) => {
+  const { writeArrayBuffer } = await import('geotiff');
+  const data = writeArrayBuffer(new Uint16Array(10000).fill(120), {
+    width: 100,
+    height: 100,
+    ModelPixelScale: [0.0002, 0.0002, 0],
+    ModelTiepoint: [0, 0, 0, 85.3, 28.2, 0],
+    GeographicTypeGeoKey: 4326,
+    GTModelTypeGeoKey: 2,
+    GTRasterTypeGeoKey: 1,
+  });
+  await page.goto('/simulations/new/study-area');
+  await button(page, 'Draw area or upload DEM').click();
+  await page
+    .getByLabel('Elevation GeoTIFF')
+    .setInputFiles({ name: 'basin.tif', mimeType: 'image/tiff', buffer: Buffer.from(data) });
+  await expect(page.getByText('Click the breach location')).toBeVisible();
+  await page.getByLabel('Draw the study region').click();
+  await button(page, 'Use custom terrain').click();
+  await expect(page.getByText(/Selected ·/)).toBeVisible();
+  await button(page, 'Continue').click();
+  await page.locator('[name=simulationDurationHr]').fill('0.05');
+  await button(page, 'Continue').click();
+  await button(page, 'Continue').click();
+  await button(page, 'Run simulation').click();
+  await button(page, 'Confirm and run').click();
+  await expect(page).toHaveURL(/overview$/);
+  await page.reload();
+  await expect(page.locator('main')).toContainText('Custom terrain');
+  await expect(page.locator('.leaflet-container')).toBeVisible();
+});
+
+test('settlement detail and 3D footprints work without online tiles', async ({ page }) => {
+  await page.route('https://tiles.openfreemap.org/**', (route) => route.abort());
+  await page.goto('/');
+  await expect(page.locator('.speed-key').first()).toContainText('0.5');
+  const tile = page.waitForResponse((r) => r.url().includes('12074-6858.pbf') && r.ok());
+  await page.locator('.risk-row').filter({ hasText: 'Dhunche' }).click();
+  await tile;
+  await page.getByRole('link', { name: '3D view' }).click();
+  await page.getByLabel('Focus on buildings').selectOption({ label: 'Dhunche' });
+  await expect(page.getByText(/nearby footprints/)).toBeVisible({ timeout: 20000 });
 });

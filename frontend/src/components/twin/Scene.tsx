@@ -1,3 +1,5 @@
+import { Buildings } from './Buildings';
+import { Gradients } from './Gradients';
 import { useMemo, useEffect, useState, useRef } from 'react';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { Line, OrbitControls } from '@react-three/drei';
@@ -14,12 +16,15 @@ type Props = {
   options: {
     Infrastructure: boolean;
     Water: boolean;
+    Buildings: boolean;
     River: boolean;
+    Gradients: boolean;
     Settlements: boolean;
     Source: boolean;
   };
   opacity: number;
-  preset: { name: string };
+  preset: { name: string; coords?: number[] };
+  coverage: (s: string) => void;
   inspect: (info: string) => void;
 };
 
@@ -28,13 +33,16 @@ function Terrain({ grid, run, inspect }: { grid: Surface; run: Run; inspect: Pro
   const [texture, set] = useState<Texture>();
   useEffect(() => {
     let active = true;
-    const image = new TextureLoader().load('/terrain/' + run.basin.key + '.webp', (t) => {
-      if (active) {
-        t.colorSpace = SRGBColorSpace;
-        t.anisotropy = 4;
-        set(t);
+    const image = new TextureLoader().load(
+      run.basin.custom?.image ?? '/terrain/' + run.basin.key + '.webp',
+      (t) => {
+        if (active) {
+          t.colorSpace = SRGBColorSpace;
+          t.anisotropy = 4;
+          set(t);
+        }
       }
-    });
+    );
     return () => {
       active = false;
       image.dispose();
@@ -66,7 +74,7 @@ function Water({ grid, run, data, opacity, variable, inspect }: Props & { grid: 
   function read(e: ThreeEvent<MouseEvent>) {
     e.stopPropagation();
     if (e.delta > 4) return;
-    const p = data.features[Math.floor((e.faceIndex ?? 0) / 2)].properties;
+    const p = data.features[geometry.userData.owners[e.faceIndex ?? 0]].properties;
     const { lon, lat } = grid.inspect(e.point.x, e.point.z);
     inspect(
       lat.toFixed(4) +
@@ -83,7 +91,9 @@ function Water({ grid, run, data, opacity, variable, inspect }: Props & { grid: 
   }
   return (
     <mesh geometry={geometry} renderOrder={2} onClick={read}>
-      <meshBasicMaterial
+      <meshStandardMaterial
+        roughness={0.22}
+        metalness={0.08}
         vertexColors
         side={DoubleSide}
         polygonOffset
@@ -170,8 +180,8 @@ function Camera({ grid, preset, run, exaggeration }: Props & { grid: Surface }) 
   useEffect(() => {
     const controls = control.current;
     if (!controls) return;
-    const [lon, lat] = run.basin.route[0];
-    const focus = preset.name === 'Source';
+    const [lon, lat] = preset.coords ?? run.basin.route[0];
+    const focus = preset.name === 'Source' || !!preset.coords;
     const target = focus
       ? grid.point(lon, lat)
       : grid.point(
@@ -179,9 +189,15 @@ function Camera({ grid, preset, run, exaggeration }: Props & { grid: Surface }) 
           (run.basin.bounds[1] + run.basin.bounds[3]) / 2
         );
     target.y *= scale.current;
-    const distance = focus ? 1.5 : Math.max(9.8, ((grid.width * size.height) / size.width) * 1.18);
+    const distance = preset.coords
+      ? grid.scale * Math.min(590, run.basin.cell * run.basin.cols * 0.65)
+      : focus
+        ? 1.5
+        : Math.max(9.8, ((grid.width * size.height) / size.width) * 1.18);
     const direction = focus
-      ? new Vector3(0.14, 1.18, 0.57)
+      ? preset.coords
+        ? new Vector3(0.2, 0.87, 0.77)
+        : new Vector3(0.14, 1.18, 0.57)
       : preset.name === 'Overhead'
         ? new Vector3(0, 1, 0.001)
         : new Vector3(0.24, 0.82, 0.92);
@@ -195,7 +211,7 @@ function Camera({ grid, preset, run, exaggeration }: Props & { grid: Surface }) 
     <OrbitControls
       ref={control}
       makeDefault
-      minDistance={0.12}
+      minDistance={Math.min(0.09, grid.scale * 85)}
       maxDistance={55}
       maxPolarAngle={Math.PI * 0.485}
       enableDamping={false}
@@ -211,10 +227,16 @@ export default function Scene(props: Props) {
       <directionalLight position={[-6, 12, 5]} intensity={1.8} />
       <group scale={[1, exaggeration, 1]}>
         <Terrain grid={grid} run={run} inspect={inspect} />
-        {options.River && <River grid={grid} run={run} />}
+        {options.Buildings && props.preset.coords && (
+          <Buildings z={z} run={run} grid={grid} center={props.preset.coords} report={props.coverage} />
+        )}
+        {options.River && !run.basin.custom && <River grid={grid} run={run} />}
+        {options.Gradients && options.Water && run.analysis && (
+          <Gradients grid={grid} run={run} z={z} data={props.data} />
+        )}
         {options.Water && props.data.features.length > 0 && <Water {...props} grid={grid} />}
       </group>
-      <Sites {...props} grid={grid} />
+      {!props.preset.coords && <Sites {...props} grid={grid} />}
       <Camera {...props} grid={grid} />
     </>
   );

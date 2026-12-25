@@ -125,7 +125,7 @@ class TestBackendAPI(unittest.TestCase):
 
     def test_08_planned_model_returns_501(self):
         response = client.post(
-            "/api/v1/simulations", json={"scenarioId": "scen-idukki-default", "modelLevel": "level2"}
+            "/api/v1/simulations", json={"scenarioId": "scen-idukki-default", "modelLevel": "sph_adapter"}
         )
         self.assertEqual(response.status_code, 501)
         self.assertIn("planned/adapter-only", response.json()["detail"].lower())

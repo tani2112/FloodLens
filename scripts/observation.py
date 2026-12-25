@@ -81,12 +81,48 @@ def radar_mask(project, scene, threshold, b):
     )
 
 
+def change_mask(before, after, b, threshold, drop):
+    """Compare calibrated co-registered VV dB acquisitions on the basin grid."""
+    if not np.isfinite([threshold, drop]).all() or drop <= 0:
+        raise ValueError("Supply a finite VV threshold and positive change in dB")
+
+    def aligned(path):
+        with rasterio.open(path, driver="GTiff") as src:
+            if not src.crs or src.count != 1:
+                raise ValueError("Use georeferenced single-band VV dB rasters")
+            width, height = b["cols"], b["rows"]
+            with WarpedVRT(
+                src,
+                crs="EPSG:4326",
+                width=width,
+                height=height,
+                transform=from_bounds(*b["bounds"], width, height),
+                dtype="float32",
+                nodata=np.nan,
+                warp_mem_limit=64,
+            ) as vrt:
+                return vrt.read(1, masked=True).filled(np.nan)
+
+    pre, post = aligned(before), aligned(after)
+    valid = np.isfinite(pre) & np.isfinite(post) & (pre >= threshold)
+    water = (post < threshold) & (pre - post >= drop)
+    return np.where(valid, water.astype(int), -1), dict(
+        before=before.name,
+        after=after.name,
+        thresholdDb=threshold,
+        minDropDb=drop,
+        method="VV change candidate. Baseline dark pixels excluded.",
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--basin", choices=BASINS, required=True)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--mask", type=Path)
     source.add_argument("--scene")
+    source.add_argument("--vv-pair", nargs=2, type=Path, metavar=("BEFORE", "AFTER"))
+    parser.add_argument("--drop-db", type=float, default=3)
     parser.add_argument("--observed-at")
     parser.add_argument("--project")
     parser.add_argument("--vv-db", type=float)
@@ -95,7 +131,13 @@ def main():
     args = parser.parse_args()
     b = BASINS[args.basin]
     grid_config(b)
-    if args.mask:
+    if args.vv_pair:
+        if args.vv_db is None or not args.observed_at:
+            parser.error("Supply --vv-db and --observed-at for VV change detection")
+        mask, meta = change_mask(*args.vv_pair, b, args.vv_db, args.drop_db)
+        observed = timestamp(args.observed_at)
+        label = "Sentinel-1 VV change candidate · independent review required"
+    elif args.mask:
         if not args.observed_at:
             parser.error("--observed-at is required with --mask")
         mask, meta = local_mask(args.mask, b)

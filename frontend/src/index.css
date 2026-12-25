@@ -2335,3 +2335,127 @@ dd,
     display: none !important;
   }
 }
+.presentation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  background: #102847;
+  color: white;
+  padding: 14px 20px;
+  font-variant-numeric: tabular-nums;
+}
+.presentation strong {
+  margin-right: auto;
+  font-size: 18px;
+}
+.aligned-grid {
+  position: relative;
+  background-color: #fff;
+  background-image:
+    linear-gradient(#e8eef6 1px, transparent 1px), linear-gradient(90deg, #e8eef6 1px, transparent 1px);
+  background-size: 5% 5%;
+  border: 1px solid var(--line);
+  margin: auto;
+  width: min(100%, 680px);
+  overflow: hidden;
+  border-radius: 12px;
+}
+.aligned-grid canvas,
+.aligned-grid input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+.aligned-grid input {
+  opacity: 0;
+  cursor: ew-resize;
+}
+.aligned-grid i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 2px solid #0a2552;
+}
+.aligned-grid i:after {
+  content: '↔';
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #0a2552;
+  color: white;
+  padding: 10px;
+}
+@media (max-width: 650px) {
+  .transport .icon,
+  .map-wrap .icon {
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .presentation {
+    gap: 6px 12px;
+    font-size: 12px;
+  }
+  .workspace-map > .stack {
+    min-width: 0;
+  }
+  .between {
+    flex-wrap: wrap;
+  }
+}
+.water-level {
+  height: 8px;
+  border-radius: 6px;
+  background: var(--line);
+  overflow: hidden;
+}
+.water-level i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #00b4cd, #246de3);
+  transition: width 0.45s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .water-level i {
+    transition: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .breach-flow {
+    transition:
+      d 0.45s ease-out,
+      opacity 0.25s;
+  }
+}
+.speed-key {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 1px;
+  font-size: 11px;
+  font-weight: 600;
+  margin-top: 7px;
+  text-align: center;
+}
+.speed-key i {
+  display: block;
+  height: 9px;
+  margin-bottom: 4px;
+}
+.speed-key span:first-child i {
+  border-radius: 4px 0 0 4px;
+}
+.speed-key span:last-child i {
+  border-radius: 0 4px 4px 0;
+}
+.layer-panel {
+  max-height: min(315px, calc(100dvh - 135px));
+  overflow: auto;
+  width: min(250px, calc(100vw - 105px));
+}
+.credits a {
+  color: inherit;
+  text-decoration: underline;
+}

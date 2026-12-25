@@ -68,7 +68,8 @@ def export_simulation_gis_results(
         )
         ts_path = os.path.join(target_dir, f"flood_extent_t{idx}.geojson")
         with open(ts_path, "w") as f:
-            json.dump(ts_geojson, f, indent=2, cls=NumpyEncoder)
+            json.dump(ts_geojson, f, separators=(",", ":"), cls=NumpyEncoder)
+        del ts_geojson
 
         # Extract timestep metrics
         t_min = (

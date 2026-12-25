@@ -77,6 +77,7 @@ class HydrodynamicEngineConfig:
     manning_n: float = 0.035
     simulation_id: Optional[str] = None
     time_step_s: int = METHOD["timeStepSeconds"]
+    model_level: str = "level1"
     release: Optional[dict] = None
 
 
@@ -87,7 +88,11 @@ class HydrodynamicSimulationEngine:
     def run_simulation(self, progress=None) -> StandardGridResult:
         from simulation.level1_diffusive import Level1DiffusiveModel
 
-        model = Level1DiffusiveModel()
+        from simulation.level2_swe import Level2ShallowWaterModel
+
+        model = {"level1": Level1DiffusiveModel, "level2": Level2ShallowWaterModel}[
+            self.config.model_level
+        ]()
         scenario_config = {
             "simulation_id": self.config.simulation_id or "sim-level1-default",
             "breach_type": self.config.scenario_type,

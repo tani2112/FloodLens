@@ -1,19 +1,12 @@
+import { inflowCurve } from './inflow';
 import method from '../data/method.json';
 import { loadElevation } from './terrain';
-import {
-  basins,
-  discharge,
-  type Cell,
-  type Draft,
-  type Frame,
-  type Metric,
-  type Place,
-} from '../data/model';
+import { basins, type Cell, type Draft, type Frame, type Metric, type Place } from '../data/model';
 
 // Same four-neighbour flux cap and Manning velocity proxy as the Level 1 API.
 // Retain sparse wet cells so long runs fit into browser storage.
 async function solve(draft: Draft) {
-  const basin = basins.find((b) => b.key === draft.basin)!;
+  const basin = draft.custom ?? basins.find((b) => b.key === draft.basin)!;
   const {
     cols,
     rows,
@@ -25,14 +18,14 @@ async function solve(draft: Draft) {
     Math.floor(((n - y) / (n - s)) * rows) * cols + Math.floor(((x - w) / (e - w)) * cols);
   const source = ix(basin.route[0]);
   const p = draft.parameters,
-    tPeak = p.breachFormationTimeMin * 60,
-    volume = p.reservoirVolumeMm3 * 1e6;
-  const q = discharge(draft.type, p),
+    rate = inflowCurve(draft),
     end = p.simulationDurationHr * 3600;
   const size = z.length,
     area = cell ** 2;
   const depth = new Float64Array(size),
     delta = new Float64Array(size),
+    flowX = new Float64Array(size),
+    flowY = new Float64Array(size),
     speed = new Float64Array(size),
     arrival = new Float64Array(size).fill(-1);
   const sites: Place[] = basin.places.map((v) => ({ ...v, depth: 0, arrival: null }));
@@ -84,7 +77,8 @@ async function solve(draft: Draft) {
     if (!save && !improved.length) return;
     const grid: Cell[] = [];
     for (const i of active)
-      if (depth[i] >= method.extentThresholdM) grid.push([i, depth[i], speed[i], arrival[i]]);
+      if (depth[i] >= method.extentThresholdM)
+        grid.push([i, depth[i], speed[i], arrival[i], flowX[i], flowY[i]]);
     const shot = { frame: { minute: time / 60, ...stats }, grid };
     if (save) {
       regular.push(shot);
@@ -98,24 +92,17 @@ async function solve(draft: Draft) {
   }
   observe();
   const series = draft.release?.points;
-  let pointer = 1;
+
   if (series && series.at(-1)![0] < end - 1e-6) throw Error('Release data ends before simulation time.');
   const start = performance.now();
   while (time < end) {
     const dt = Math.min(p.timeStepSeconds, end - time);
-    let rate = time > 2 * tPeak ? 0 : q * (time <= tPeak ? time / tPeak : Math.exp(1 - time / tPeak));
-    if (series) {
-      while (pointer < series.length - 1 && series[pointer][0] < time) pointer++;
-      const [a, u] = series[pointer - 1],
-        [b, v] = series[pointer];
-      rate = u + ((v - u) * (time - a)) / (b - a);
-    }
-    inflow = Math.max(0, Math.min(rate, (volume - added) / dt));
+    inflow = rate(time, dt);
     added += inflow * dt;
     depth[source] += (inflow * dt) / area;
     // Accumulate transfers first. No neighbour can use incoming water in the same step.
     for (const i of active) {
-      speed[i] = 0;
+      speed[i] = flowX[i] = flowY[i] = 0;
       const h = depth[i];
       if (h <= 0.001) continue;
       for (const d of [-cols, cols, -1, 1]) {
@@ -130,6 +117,8 @@ async function solve(draft: Draft) {
         );
         const transfer = Math.min((v * flow * dt) / cell, 0.2 * flow);
         speed[i] = Math.max(speed[i], v);
+        if (Math.abs(d) === 1) flowX[i] += d * transfer;
+        else flowY[i] += Math.sign(d) * transfer;
         delta[i] -= transfer;
         delta[j] += transfer;
         active.add(j);
@@ -160,7 +149,12 @@ async function solve(draft: Draft) {
   }
   const facilities = (draft.facilities ?? []).map((a) => {
     const i = ix(a.coords);
-    return { ...a, depth: maxima[i], velocity: maxSpeed[i], arrival: arrival[i] >= 0 ? arrival[i] : null };
+    return {
+      ...a,
+      depth: maxima[i],
+      velocity: maxSpeed[i],
+      arrival: arrival[i] >= 0 ? arrival[i] : null,
+    };
   });
   const shots = [...new Set([...regular, ...Object.values(peaks)])].sort(
     (a, b) => a.frame.minute - b.frame.minute
@@ -174,6 +168,7 @@ async function solve(draft: Draft) {
     peaks: values,
     peakMinutes,
     steps,
+    injectedM3: added,
     cumulativeAreaKm2: (covered * area) / 1e6,
     finalAreaKm2: frames.at(-1)!.area,
     crs: 'EPSG:4326',
@@ -184,7 +179,7 @@ async function solve(draft: Draft) {
     dataset: {
       id: basin.id,
       sha256: basin.sha256,
-      source: 'Mapzen Terrain Tiles',
+      source: basin.custom?.source ?? 'Mapzen Terrain Tiles',
       rows,
       cols,
       acquisitionDate: null,

@@ -12,15 +12,39 @@ Open the dashboard and select the basin name to switch runs. The first view show
 
 The terrain, light and dark base maps use bundled data. Satellite imagery and street maps need access to external services. If WebGL is unavailable, FloodLens switches to a 2D Leaflet map. Three-dimensional terrain and WebM canvas recording require a compatible WebGL browser.
 
+## Inspect a neighbourhood
+
+Select a settlement in the dashboard list to zoom in. Under **Layers**, turn roads and buildings on or off. In **3D view**, choose a settlement under **Focus on buildings**. Drag to orbit and use the wheel to zoom. Select **Basin** for the whole valley. The footprint count refers to map polygons within roughly 1.4 km. Buildings can be split into multiple polygons or missing entirely. Roof heights may be estimated. Online areas depend on tile availability.
+
+The velocity scale stays fixed in 2D and 3D.
+
+| Speed in m/s | Colour |
+| --- | --- |
+| Below 0.5 | Blue |
+| 0.5 to below 1 | Cyan |
+| 1 to below 2 | Yellow |
+| 2 to below 3 | Orange |
+| 3 to below 6 | Red |
+| 6 and above | Dark red |
+
+These bands describe simulated speed. Settlement risk labels separately use depth and arrival. Example playback uses illustrative strips. For computed runs, the water layer reflects model cells. Individual structures do not obstruct flow in the hydraulic model. Browser arrows derive from net cell transfers. Server arrows estimate local downhill direction.
+
 ## Create a simulation
 
-1. Choose **New simulation** and select a study area. The basin fixes the source location, terrain grid and listed settlements.
+1. Choose **New simulation** and select a study area. Built-in basins fix the source, grid and listed settlements. For a browser run you can also draw a rectangle and place a breach. Choose online elevation or upload a north-up EPSG:4326 GeoTIFF with one pixel-area band in metres, under 24 MB and at most four million cells. Each side of the study area must span 0.5–80 km. The model resamples terrain.
 2. Select a failure mechanism. Set the water head, reservoir volume, breach width, formation time, simulation duration and Manning’s roughness. Volume is in millions of cubic metres. The estimated peak precedes the available-volume limit. **Reset values** restores the starting parameters.
-3. Select **This browser** or **FloodLens server**. Browser results stay on the current device and browser profile. Server storage requires the connected API described in the [setup instructions](../README.md).
+3. Select **This browser** or **FloodLens server**. The server offers an experimental Level 2 shallow-water option. Browser results stay on the current device and browser profile. Server storage requires the connected API described in the [setup instructions](../README.md).
 4. Review the inputs and choose **Run simulation**, then **Confirm and run**. Keep the tab open while the run finishes.
 5. Reopen saved runs from **Simulations**. Search by event, basin or ID. Filter by status or source. If the API started after the app, use **Refresh simulations**.
 
-To compare input choices, create two runs in the same basin and vary one parameter. Open **Compare**, choose a baseline and a second run, then select **Compare**. The maps use each run's frame with the largest flooded area. Percentage changes use the baseline and show a dash when the baseline is zero.
+To compare input choices, create two runs in the same basin and vary one parameter. Open **Compare**, choose a baseline and a second run, then select **Compare**. Use **Play both** or the linked time slider. Each map displays its nearest saved frame. Read the two timestamps before interpreting differences. Two computed runs on matching grids also support **Swipe** and **Difference** for depth. Red indicates increased depth in B and blue indicates reduced depth. Percentage changes use the baseline and show a dash when the baseline is zero.
+
+## Check assumptions
+
+- The inflow preview shows step-average rates after the reservoir limit. A CSV segment shorter than one step can still contribute its full volume. Instantaneous collapse starts at peak discharge and decays exponentially.
+- On eligible Level 1 runs, the sensitivity tool reruns a parameter at 80% and 120% of its starting value. The spread reflects just those choices. It is not a statistical confidence interval.
+- For gauge context, supply increasing UTC timestamps ending in Z and the CSV header `time_utc,rain_mm,stage_m,discharge_m3s`. The first record defines scenario start. Rainfall and river stage provide context only.
+- For infrastructure points, optional `population` counts refer to the people assigned to that point. Avoid duplicate counts. To test candidate routes, import 1–30 WGS84 LineStrings in a GeoJSON FeatureCollection inside the domain. The check samples saved flood frames. It can miss flooding between frames and cannot confirm a safe evacuation route.
 
 ## Read exposure and warnings
 
@@ -39,6 +63,7 @@ Open **Export** after selecting the desired frame.
 | Timeline JSON | Time, depth, velocity, flooded area and discharge across all frames |
 | Impact JSON | Settlement risk and available road information |
 | CSV | Settlement coordinates, peak depth, arrival time and risk classification |
+| PDF | Scenario summary, inputs and results |
 | Print current view | Open the browser print dialog, including Save as PDF where supported |
 
 **Record replay** saves the animated map canvas as a WebM video. HTML controls, settlement labels and surrounding panels are outside the recording.
@@ -68,3 +93,13 @@ python scripts/observation.py --basin IN --mask reviewed.tif \
 ```
 
 The optional Earth Engine branch requires the earthengine-api package and an authenticated project. Replace the mask and observation-time options with `--project "$PROJECT" --scene "$SENTINEL1_SCENE" --vv-db "$REVIEWED_THRESHOLD"`. It reads one specified Sentinel-1 GRD VV acquisition. Review acquisition latency, coverage, shadow, layover, vegetation, wind and permanent water. A radar threshold is a candidate water mask. It cannot establish flood causation or independently validate a prediction without review. This connection has not been verified against a live account.
+
+For a local Sentinel-1 comparison, use two co-registered VV backscatter rasters in dB with matching acquisition geometry. Supply reviewed thresholds. For example, the following command uses a 3 dB minimum drop and a −16 dB threshold.
+
+```sh
+python scripts/observation.py --basin IN --vv-pair before.tif after.tif \
+  --vv-db -16 --drop-db 3 --scenario-start "$SCENARIO_START_UTC" \
+  --observed-at "$OBSERVATION_UTC" --output candidate.json
+```
+
+Check the candidate mask against independent observations. The thresholds in this example are illustrative.

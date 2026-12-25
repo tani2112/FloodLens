@@ -122,12 +122,12 @@ class TestPhase16Hardening(unittest.TestCase):
         self.assertEqual(geojson.get("type"), "FeatureCollection")
 
     def test_05_unsupported_model_501_error_contract(self):
-        """Verify requesting Level 2 SWE model returns 501 Not Implemented."""
+        """Verify requesting an external model returns 501 Not Implemented."""
         res = client.post(
-            "/api/v1/simulations", json={"scenarioId": "scen-idukki-default", "modelLevel": "level2"}
+            "/api/v1/simulations", json={"scenarioId": "scen-idukki-default", "modelLevel": "delft3d_adapter"}
         )
         self.assertEqual(res.status_code, 501)
-        self.assertIn("level2", res.json()["detail"].lower())
+        self.assertIn("delft3d_adapter", res.json()["detail"].lower())
 
     def test_06_nonexistent_simulation_404_error_contract(self):
         """Verify non-existent simulation IDs return structured 404 errors."""

@@ -27,7 +27,7 @@ export function ExportModal({ run, close, index }: { run: Run; close: () => void
     description:
       run.source === 'Example'
         ? 'Illustrative flood corridor and sample readings'
-        : 'Level 1 scenario screening',
+        : (run.analysis?.model ?? 'Simulation') + ' · uncalibrated screening only',
     parameters: run.parameters,
     release: run.release,
   };
@@ -38,7 +38,11 @@ export function ExportModal({ run, close, index }: { run: Run; close: () => void
       filename.endsWith('geojson') ? 'application/geo+json' : 'application/json'
     );
   const escapeXML = (text: string) =>
-    text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+    text
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;');
   async function geo(kml: boolean | 'shp' = false) {
     setBusy(true);
     setError('');
@@ -111,7 +115,8 @@ export function ExportModal({ run, close, index }: { run: Run; close: () => void
         <button disabled={busy} onClick={() => geo()}>
           <Map />
           <span>
-            Flood extent · GeoJSON<small>Selected frame at {run.frames[index].minute.toFixed(1)} min</small>
+            Flood extent · GeoJSON
+            <small>Selected frame at {run.frames[index].minute.toFixed(1)} min</small>
           </span>
           <Download />
         </button>
@@ -168,6 +173,24 @@ export function ExportModal({ run, close, index }: { run: Run; close: () => void
           <Printer />
           <span>
             Print current view<small>Use your browser to save a PDF</small>
+          </span>
+        </button>
+        <button
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              (await import('../../services/report')).report(run);
+            } catch (e) {
+              setError(msg(e));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <Download />
+          <span>
+            Scenario report · PDF<small>Peak metrics, area over time and site exposure</small>
           </span>
         </button>
       </div>

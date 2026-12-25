@@ -12,6 +12,7 @@ from typing import Any, Dict, Tuple
 
 import numpy as np
 
+from simulation.inflow import mean_flow
 from simulation.engine import BaseSimulationEngine, GridMetadata, StandardGridResult
 from simulation.metrics import ARRIVAL, EXTENT, METHOD, Recorder, wet_metrics
 
@@ -136,6 +137,9 @@ class Level1DiffusiveModel(BaseSimulationEngine):
         recorder = Recorder(elevation.shape, cell_size, sim_duration_s, output_interval_s)
         H = np.zeros((height, width), dtype=np.float64)
         V = np.zeros_like(H)
+        swe = self.solver_level == "level2"
+        if swe:
+            qx, qy = np.zeros_like(H), np.zeros_like(H)
         T_arr = np.full_like(H, np.nan)
 
         source_r, source_c = self._locate_source_cell(elevation, scenario_config, grid_meta)
@@ -150,6 +154,9 @@ class Level1DiffusiveModel(BaseSimulationEngine):
         breach_width_m = float(scenario_config.get("breach_width_m", 100.0))
         g = 9.81  # Acceleration due to gravity (m/s²)
 
+        collapse = (
+            "instantaneous" in breach_type or "collapse" in breach_type or breach_type == "water_release"
+        )
         if "overtopping" in breach_type or breach_type == "dam_break":
             # Froehlich (2008) Overtopping Empirical Peak Discharge Formula + Broad-Crested Weir
             q_froehlich = 0.607 * (max(1.0, vol_reservoir) ** 0.295) * (max(1.0, h_initial) ** 1.24)
@@ -201,9 +208,14 @@ class Level1DiffusiveModel(BaseSimulationEngine):
             dt = min(nominal_dt, sim_duration_s - current_time_s)
             vol_step = 0.0
             # 5.1 Breach Water Source Hydrograph Injection
-            if (release or current_time_s <= t_breach_s * 2.0) and vol_source_cumulative < vol_reservoir:
+            if (
+                release or collapse or current_time_s <= t_breach_s * 2.0
+            ) and vol_source_cumulative < vol_reservoir:
                 if release:
-                    q_inflow = float(np.interp(current_time_s, times, flows))
+                    q_inflow = mean_flow(times, flows, current_time_s, dt)
+                elif collapse:
+                    tau = vol_reservoir / q_peak
+                    q_inflow = vol_reservoir * np.exp(-current_time_s / tau) * -np.expm1(-dt / tau) / dt
                 elif current_time_s <= t_breach_s:
                     q_inflow = q_peak * (current_time_s / t_breach_s)
                 else:
@@ -216,65 +228,87 @@ class Level1DiffusiveModel(BaseSimulationEngine):
 
             # 5.2 Dynamic Bounding Box Padding around wet cells
             # Flow only travels to immediate neighbors. Search the last padded window.
-            wet_rows, wet_cols = np.where(H[min_r:max_r, min_c:max_c] > 0.001)
+            wet_rows, wet_cols = np.where(H[min_r:max_r, min_c:max_c] > (0 if swe else 0.001))
             wet_rows += min_r
             wet_cols += min_c
             if len(wet_rows) > 0:
-                min_r = max(0, int(np.min(wet_rows)) - 3)
-                max_r = min(height, int(np.max(wet_rows)) + 4)
-                min_c = max(0, int(np.min(wet_cols)) - 3)
-                max_c = min(width, int(np.max(wet_cols)) + 4)
+                min_r = max(0, min(source_r, int(np.min(wet_rows))) - 3)
+                max_r = min(height, max(source_r, int(np.max(wet_rows))) + 4)
+                min_c = max(0, min(source_c, int(np.min(wet_cols))) - 3)
+                max_c = min(width, max(source_c, int(np.max(wet_cols))) + 4)
 
             # Extract Active Bounding Box Views
             sub_elev = elevation[min_r:max_r, min_c:max_c]
             sub_H = H[min_r:max_r, min_c:max_c]
-            sub_eta = sub_elev + sub_H
-
-            sub_H_new = sub_H.copy()
-            sub_V_new = np.zeros_like(sub_H)
-
-            sub_h, sub_w = sub_elev.shape
-
-            shifts = [(-1, 0), (1, 0), (0, -1), (0, 1)]
-
-            for dr, dc in shifts:
-                if dr == -1:
-                    src_r, dst_r = slice(1, sub_h), slice(0, sub_h - 1)
-                    src_c, dst_c = slice(0, sub_w), slice(0, sub_w)
-                elif dr == 1:
-                    src_r, dst_r = slice(0, sub_h - 1), slice(1, sub_h)
-                    src_c, dst_c = slice(0, sub_w), slice(0, sub_w)
-                elif dc == -1:
-                    src_r, dst_r = slice(0, sub_h), slice(0, sub_h)
-                    src_c, dst_c = slice(1, sub_w), slice(0, sub_w - 1)
-                else:
-                    src_r, dst_r = slice(0, sub_h), slice(0, sub_h)
-                    src_c, dst_c = slice(0, sub_w - 1), slice(1, sub_w)
-
-                d_eta = sub_eta[src_r, src_c] - sub_eta[dst_r, dst_c]
-                flow_mask = (d_eta > 0.001) & (sub_H[src_r, src_c] > 0.001)
-
-                if np.any(flow_mask):
-                    h_flow = np.maximum(0.0, np.minimum(sub_H[src_r, src_c], d_eta))
-                    slope = np.maximum(0.0001, d_eta / cell_size)
-
-                    v_flow = (1.0 / mannings_n) * np.power(h_flow, 2.0 / 3.0) * np.sqrt(slope)
-                    v_flow = np.minimum(v_flow, 15.0)
-
-                    q_flow = v_flow * h_flow * cell_size
-                    # Limit flux by the local head difference as well as available
-                    # depth. Four simultaneous outflows cannot drain the cell or
-                    # reverse a nearly level surface in one time step.
-                    vol_avail = 0.20 * h_flow * cell_area
-                    vol_transfer = np.minimum(q_flow * dt, vol_avail)
-                    vol_transfer = np.where(flow_mask, vol_transfer, 0.0)
-
-                    depth_diff = vol_transfer / cell_area
-                    sub_H_new[src_r, src_c] -= depth_diff
-                    sub_H_new[dst_r, dst_c] += depth_diff
-                    sub_V_new[src_r, src_c] = np.maximum(
-                        sub_V_new[src_r, src_c], np.where(flow_mask, v_flow, 0.0)
+            if swe:
+                # Several CFL substeps may cross the initial buffer. Retry the
+                # step from the same momenta until only real walls can be wet.
+                margin = 4
+                while True:
+                    cell_window = np.s_[min_r:max_r, min_c:max_c]
+                    local_x, local_y = qx[cell_window].copy(), qy[cell_window].copy()
+                    sub_H_new, sub_V_new = self.advance(
+                        H[cell_window], elevation[cell_window], local_x, local_y, cell_size, dt, mannings_n
                     )
+                    if not (
+                        (min_r > 0 and sub_H_new[0].any())
+                        or (max_r < height and sub_H_new[-1].any())
+                        or (min_c > 0 and sub_H_new[:, 0].any())
+                        or (max_c < width and sub_H_new[:, -1].any())
+                    ):
+                        qx[cell_window], qy[cell_window] = local_x, local_y
+                        break
+                    min_r, max_r = max(0, min_r - margin), min(height, max_r + margin)
+                    min_c, max_c = max(0, min_c - margin), min(width, max_c + margin)
+                    margin *= 2
+            else:
+                sub_eta = sub_elev + sub_H
+
+                sub_H_new = sub_H.copy()
+                sub_V_new = np.zeros_like(sub_H)
+
+                sub_h, sub_w = sub_elev.shape
+
+                shifts = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+
+                for dr, dc in shifts:
+                    if dr == -1:
+                        src_r, dst_r = slice(1, sub_h), slice(0, sub_h - 1)
+                        src_c, dst_c = slice(0, sub_w), slice(0, sub_w)
+                    elif dr == 1:
+                        src_r, dst_r = slice(0, sub_h - 1), slice(1, sub_h)
+                        src_c, dst_c = slice(0, sub_w), slice(0, sub_w)
+                    elif dc == -1:
+                        src_r, dst_r = slice(0, sub_h), slice(0, sub_h)
+                        src_c, dst_c = slice(1, sub_w), slice(0, sub_w - 1)
+                    else:
+                        src_r, dst_r = slice(0, sub_h), slice(0, sub_h)
+                        src_c, dst_c = slice(0, sub_w - 1), slice(1, sub_w)
+
+                    d_eta = sub_eta[src_r, src_c] - sub_eta[dst_r, dst_c]
+                    flow_mask = (d_eta > 0.001) & (sub_H[src_r, src_c] > 0.001)
+
+                    if np.any(flow_mask):
+                        h_flow = np.maximum(0.0, np.minimum(sub_H[src_r, src_c], d_eta))
+                        slope = np.maximum(0.0001, d_eta / cell_size)
+
+                        v_flow = (1.0 / mannings_n) * np.power(h_flow, 2.0 / 3.0) * np.sqrt(slope)
+                        v_flow = np.minimum(v_flow, 15.0)
+
+                        q_flow = v_flow * h_flow * cell_size
+                        # Limit flux by the local head difference as well as available
+                        # depth. Four simultaneous outflows cannot drain the cell or
+                        # reverse a nearly level surface in one time step.
+                        vol_avail = 0.20 * h_flow * cell_area
+                        vol_transfer = np.minimum(q_flow * dt, vol_avail)
+                        vol_transfer = np.where(flow_mask, vol_transfer, 0.0)
+
+                        depth_diff = vol_transfer / cell_area
+                        sub_H_new[src_r, src_c] -= depth_diff
+                        sub_H_new[dst_r, dst_c] += depth_diff
+                        sub_V_new[src_r, src_c] = np.maximum(
+                            sub_V_new[src_r, src_c], np.where(flow_mask, v_flow, 0.0)
+                        )
 
             # Apply Subgrid Updates
             H[min_r:max_r, min_c:max_c] = np.maximum(0.0, sub_H_new)
@@ -309,10 +343,11 @@ class Level1DiffusiveModel(BaseSimulationEngine):
 
         # 7. Compute Summary Result Statistics
         if not np.isfinite(H).all() or not np.isfinite(V).all() or not mass_balance_info["is_conserved"]:
-            raise ValueError("Level 1 output failed finite-value or water balance checks")
+            raise ValueError("Simulation output failed finite-value or water balance checks")
         final = wet_metrics(H, V, cell_size)
         analysis = {
             **METHOD,
+            "injectedM3": vol_source_cumulative,
             "forcing": "release CSV" if release else "breach estimate",
             **recorder.summary(),
             "finalAreaKm2": final["area"],
@@ -326,6 +361,8 @@ class Level1DiffusiveModel(BaseSimulationEngine):
             "dataset": scenario_config.get("dataset"),
             "steps": int(np.ceil(sim_duration_s / nominal_dt)),
         }
+        if swe:
+            analysis.update(model="Level 2 shallow water · experimental", version="swe-0.1")
         peaks = analysis["peaks"]
         arrivals = T_arr[np.isfinite(T_arr)]
         summary_stats = {

@@ -1,3 +1,4 @@
+import { VelocityKey } from './VelocityKey';
 import { siteAt } from '../../data/model';
 import { Suspense, lazy, useEffect, useState, useRef, type CSSProperties } from 'react';
 import { useReplayRecorder } from './useReplayRecorder';
@@ -47,19 +48,21 @@ type Options = {
   selected?: number;
   onSelect?: (i: number) => void;
   compact?: boolean;
+  limit?: number;
 };
 export function FloodMap({
   run,
   index,
   onChange,
-  initial = 'depth',
+  initial = 'velocity',
   selected = -2,
   onSelect,
   compact,
+  limit,
 }: Options) {
   const [variable, setVariable] = useState(initial);
   const [base, setBase] = useState<Base>('terrain');
-  const [opacity, setOpacity] = useState(0.88);
+  const [opacity, setOpacity] = useState(0.72);
   const [layers, setLayers] = useState(layersDefault);
   const [full, setFull] = useState(false);
   const [panel, setPanel] = useState('');
@@ -135,7 +138,6 @@ export function FloodMap({
       setInfo('');
       setTool('');
       setPoints([]);
-      view.current?.focus(siteAt(run, selected)?.coords ?? run.basin.route[0]);
     }
   }, [selected]);
   function click(p: Point, value?: number) {
@@ -158,7 +160,7 @@ export function FloodMap({
     ? place.name +
       ' · ' +
       risk(place) +
-      ' risk · ' +
+      ' full-run risk · peak ' +
       fmt(place.depth) +
       ' m · ' +
       (place.arrival === null ? 'No arrival' : fmt(place.arrival) + ' min')
@@ -171,6 +173,15 @@ export function FloodMap({
       className={'panel map-card ' + (full ? 'fullscreen ' : '') + (compact ? 'compact' : '')}
       aria-label="Flood map"
     >
+      {full && (
+        <div className="presentation">
+          <strong>{run.basin.name}</strong>
+          <span>{run.source === 'Example' ? 'Illustrative replay' : 'Uncalibrated simulation'}</span>
+          <span>Depth {fmt(frame.depth, 2)} m</span>
+          <span>Area {fmt(frame.area, 2)} km²</span>
+          <span>Flow {fmt(frame.discharge, 0)} m³/s</span>
+        </div>
+      )}
       <div className="map-wrap" ref={container}>
         <Suspense
           fallback={
@@ -180,15 +191,18 @@ export function FloodMap({
           }
         >
           <MapCanvas
-            {...{ run, variable, data, opacity, layers, base, selected, tool, points, view }}
+            {...{ run, limit, variable, data, opacity, layers, base, selected, tool, points, view }}
             onClick={click}
             onSelect={(i) => {
               if (onSelect) onSelect(i);
-              else setInfo(siteAt(run, i)?.name ?? run.basin.origin);
+              else {
+                view.current?.focus(siteAt(run, i)?.coords ?? run.basin.route[0]);
+                setInfo(siteAt(run, i)?.name ?? run.basin.origin);
+              }
             }}
             onBearing={setBearing}
             onError={(m) => {
-              setBase('terrain');
+              if (m.startsWith('Online tiles')) setBase('terrain');
               setError(m);
             }}
           />
@@ -301,6 +315,11 @@ export function FloodMap({
                           onChange={(e) => setOpacity(+e.target.value / 100)}
                         />
                       </label>
+                      <small>
+                        Select a settlement or zoom in to see mapped buildings. Flood values cover{' '}
+                        {run.basin.cell} m cells
+                        {run.source === 'Example' ? ' in computed runs. This replay is schematic.' : '.'}
+                      </small>
                       {(Object.keys(layers) as (keyof typeof layers)[])
                         .filter((k) => k !== 'infrastructure' || run.facilities?.length)
                         .map((k) => (
@@ -312,6 +331,8 @@ export function FloodMap({
                             />
                             {
                               {
+                                buildings: 'Building footprints',
+                                roads: 'Roads',
                                 infrastructure: 'Infrastructure',
                                 flood: 'Flood overlay',
                                 river: 'River course',
@@ -378,16 +399,23 @@ export function FloodMap({
                 }{' '}
                 {unit && '(' + unit + ')'}
               </strong>
-              <div className="ramp">
-                {range.map((c) => (
-                  <span key={c} style={{ background: c }} />
-                ))}
-              </div>
-              {range.length > 1 && (
+              {variable === 'velocity' ? (
+                <VelocityKey />
+              ) : (
+                <div className="ramp">
+                  {range.map((c) => (
+                    <span key={c} style={{ background: c }} />
+                  ))}
+                </div>
+              )}
+              {variable !== 'velocity' && range.length > 1 && (
                 <div className="ticks">
                   {[0, 1, 2, 3].map((t) => (
                     <span key={t}>
-                      {fmt((maxValue(run, variable) * t) / 3, t === 0 || variable === 'arrival' ? 0 : 1)}
+                      {fmt(
+                        ((limit ?? maxValue(run, variable)) * t) / 3,
+                        t === 0 || variable === 'arrival' ? 0 : 1
+                      )}
                     </span>
                   ))}
                 </div>
@@ -403,15 +431,24 @@ export function FloodMap({
           </button>
         )}
         <div className="north">
-          <Navigation2 size={21} fill="currentColor" style={{ transform: 'rotate(' + -bearing + 'deg)' }} />
+          <Navigation2
+            size={21}
+            fill="currentColor"
+            style={{ transform: 'rotate(' + -bearing + 'deg)' }}
+          />
           N
         </div>
         <div className="credits">
+          {(layers.buildings || layers.roads) && (
+            <a href="https://openfreemap.org/credits/" target="_blank" rel="noreferrer">
+              OpenFreeMap · © OpenStreetMap{' '}
+            </a>
+          )}
           {base === 'satellite'
             ? 'Tiles © Esri'
             : base === 'streets'
               ? 'Esri · HERE · © OpenStreetMap contributors'
-              : 'Terrain © Mapzen'}
+              : (run.basin.custom?.source ?? 'Terrain © Mapzen')}
         </div>
         {(tool || report || error) && (
           <div className="floating map-message">

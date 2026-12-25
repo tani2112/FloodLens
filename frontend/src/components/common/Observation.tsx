@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { clock, fmt, type Run } from '../../data/model';
 import { frameData } from '../map/geometry';
 import { msg } from './ui';
@@ -96,6 +96,32 @@ async function score(run: Run, index: number, file: File) {
     legend: ['both dry', 'both wet', 'model only', 'observation only'],
   };
 }
+function Coverage({ cells }: { cells: number[][] }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const ctx = canvas.current!.getContext('2d')!;
+    cells.forEach((line, r) =>
+      line.forEach((v, c) => {
+        ctx.fillStyle = ['#c4ccd7', '#f0f5fa', '#047865', '#e29935', '#753ed3'][v + 1];
+        ctx.fillRect(c, r, 1, 1);
+      })
+    );
+  }, [cells]);
+  return (
+    <>
+      <canvas
+        aria-label="Observed and modelled water comparison"
+        ref={canvas}
+        width={cells[0].length}
+        height={cells.length}
+        style={{ width: '100%', imageRendering: 'pixelated' }}
+      />
+      <small>
+        North up · Green both wet · Orange model only · Purple observation only · Gray unknown · White dry
+      </small>
+    </>
+  );
+}
 export function Observation({ run, index, set }: { run: Run; index: number; set: (i: number) => void }) {
   const [result, save] = useState<Awaited<ReturnType<typeof score>>>();
   const [error, fail] = useState('');
@@ -111,8 +137,8 @@ export function Observation({ run, index, set }: { run: Run; index: number; set:
   return (
     <>
       <p>
-        Compare the selected frame with an independent water mask. Only cells with valid observations count.
-        Files stay in this browser.
+        Compare the selected frame with an independent water mask. Only cells with valid observations
+        count. Files stay in this browser.
       </p>
       <label>
         Elapsed time{' '}
@@ -138,7 +164,8 @@ export function Observation({ run, index, set }: { run: Run; index: number; set:
         <p>
           JSON · {run.basin.rows} rows north to south, {run.basin.cols} columns west to east. Water 1, dry
           0, unknown −1. Include source and UTC observation and scenario start times ending in Z, exactly{' '}
-          {Math.round(frame.minute * 60)} seconds apart. Verify the acquisition and alignment independently.
+          {Math.round(frame.minute * 60)} seconds apart. Verify the acquisition and alignment
+          independently.
         </p>
         <button
           className="link"
@@ -188,6 +215,7 @@ export function Observation({ run, index, set }: { run: Run; index: number; set:
       {result && result.minute === frame.minute && (
         <>
           <h3>User-supplied observation</h3>
+          <Coverage cells={result.difference} />
           <small>
             {result.source} · {result.observedAt}
           </small>

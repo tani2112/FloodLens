@@ -36,7 +36,7 @@ def list_simulations_endpoint(db: Session = Depends(get_db)):
 
 @router.post("", response_model=SimulationSchema, status_code=201)
 def trigger_simulation_endpoint(payload: SimulationCreateSchema, db: Session = Depends(get_db)):
-    """Triggers execution of Level 1 2D diffusive wave simulation."""
+    """Triggers execution of Level 1 or experimental Level 2 simulation."""
     return create_and_run_simulation(payload, db=db)
 
 

@@ -1,6 +1,8 @@
 import type { Basin } from '../data/model';
 export async function loadElevation(basin: Basin, signal?: AbortSignal) {
-  const response = await fetch('/terrain/' + basin.key + '.bin', { signal });
+  const response = basin.custom
+    ? new Response(Int16Array.from(basin.custom.values).buffer)
+    : await fetch('/terrain/' + basin.key + '.bin', { signal });
   const bytes = await response.arrayBuffer();
   if (!response.ok || bytes.byteLength !== basin.cols * basin.rows * 2)
     throw Error('Missing or incomplete elevation grid.');

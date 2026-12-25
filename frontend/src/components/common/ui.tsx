@@ -124,7 +124,7 @@ export function Source({ run }: { run: RecordInfo }) {
       title={
         run.source === 'Example'
           ? 'Illustrative scenario using sample values'
-          : 'Level 1 screening simulation'
+          : 'Uncalibrated screening simulation'
       }
     >
       {run.source === 'Example' ? 'Demo scenario' : run.source + ' run'}

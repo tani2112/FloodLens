@@ -11,6 +11,8 @@ export const bases = {
 };
 export type Base = keyof typeof bases;
 export const layersDefault = {
+  buildings: true,
+  roads: true,
   infrastructure: true,
   flood: true,
   settlements: true,
@@ -24,6 +26,7 @@ export type View = {
   focus: (p: Point) => void;
 };
 export type MapProps = {
+  limit?: number;
   run: Run;
   data: Flood;
   variable: Variable;
@@ -72,7 +75,8 @@ export function colored(props: MapProps) {
         color: shade(
           props.run,
           props.variable,
-          props.variable === 'extent' ? 0 : (f.properties[props.variable] ?? 0)
+          props.variable === 'extent' ? 0 : (f.properties[props.variable] ?? 0),
+          props.limit
         ),
       },
     })),

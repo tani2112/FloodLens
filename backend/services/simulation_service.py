@@ -84,7 +84,7 @@ def get_simulation_status(simulation_id: str, db: Optional[Session] = None) -> S
                 stages = [
                     SimulationStageSchema(name="Input validation", status="done"),
                     SimulationStageSchema(
-                        name="Level 1 integration", status="done" if exported else s.status
+                        name=f"{s.model_level} integration", status="done" if exported else s.status
                     ),
                     SimulationStageSchema(
                         name="GIS and exposure export",
@@ -110,7 +110,7 @@ def get_simulation_status(simulation_id: str, db: Optional[Session] = None) -> S
     stages = [
         SimulationStageSchema(name="Scenario Preparation & Validation", status="done"),
         SimulationStageSchema(
-            name="Level 1 Hydrodynamic Solver Execution",
+            name=f"{sim.modelLevel} solver execution",
             status="done"
             if sim.status == "completed"
             else "failed"
@@ -141,12 +141,29 @@ class Cancelled(Exception):
     pass
 
 
+def recover_jobs():
+    """Single API process. Job inputs and state survive a process crash in SQL."""
+    with SessionLocal() as db:
+        jobs = db.query(SimulationModel).filter(
+            SimulationModel.status.in_(["pending", "running"]),
+            SimulationModel.data_source == "simulated",
+            SimulationModel.model_level.in_(["level1", "level2"]),
+        )
+        jobs.update({"status": "pending", "stage": "Queued after restart", "stage_percent": 0})
+        ids = [x.id for x in jobs.order_by(SimulationModel.created_at)]
+        db.commit()
+    for run_id in ids:
+        pool.submit(worker, run_id)
+    logger.info(json.dumps({"event": "queue.recovered", "jobs": len(ids)}))
+    return ids
+
+
 def worker(run_id):
     with SessionLocal() as db:
         changed = (
             db.query(SimulationModel)
             .filter_by(id=run_id, status="pending")
-            .update({"status": "running", "stage": "Integrating Level 1"})
+            .update({"status": "running", "stage": "Integrating"})
         )
         db.commit()
         if not changed:
@@ -169,8 +186,8 @@ def create_and_run_simulation(
         logger.warning(f"Simulation creation failed: Scenario '{data.scenarioId}' not found.")
         raise HTTPException(status_code=404, detail=f"Scenario '{data.scenarioId}' not found.")
 
-    supported_models = {"level1"}
-    planned_models = {"level2", "sph_adapter", "delft3d_adapter"}
+    supported_models = {"level1", "level2"}
+    planned_models = {"sph_adapter", "delft3d_adapter"}
 
     if data.modelLevel in planned_models:
         logger.warning(
@@ -188,7 +205,7 @@ def create_and_run_simulation(
             detail=f"Invalid model level '{data.modelLevel}'. Must be one of {supported_models}.",
         )
 
-    sim_id = f"sim-level1-{uuid.uuid4().hex}"
+    sim_id = f"sim-{data.modelLevel}-{uuid.uuid4().hex}"
     created_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
     sim_schema = SimulationSchema(
@@ -208,7 +225,7 @@ def create_and_run_simulation(
             scenario_id=data.scenarioId,
             model_level=data.modelLevel,
             status=sim_schema.status,
-            stage="Queued" if queued else "Integrating Level 1",
+            stage="Queued" if queued else "Integrating",
             stage_percent=0.0,
             data_source="simulated",
             created_at=created_at,
@@ -235,7 +252,7 @@ def execute(sim_schema, scenario, db):
             .update(
                 {
                     "stage_percent": 90 * fraction,
-                    "stage": "Saving GIS outputs" if fraction == 1 else "Integrating Level 1",
+                    "stage": "Saving GIS outputs" if fraction == 1 else "Integrating",
                 }
             )
         )
@@ -244,12 +261,13 @@ def execute(sim_schema, scenario, db):
             raise Cancelled()
 
     logger.info(
-        f"[{sim_id}] Simulation created and registered. Initializing Level 1 hydrodynamic engine..."
+        f"[{sim_id}] Simulation created and registered. Initializing {sim_schema.modelLevel} hydrodynamic engine..."
     )
     start_time = time.time()
     try:
         engine_config = HydrodynamicEngineConfig(
             simulation_id=sim_id,
+            model_level=sim_schema.modelLevel,
             time_step_s=scenario.parameters.get("timeStepSeconds", 5),
             aoi_id=scenario.studyAreaId,
             release=scenario.parameters.get("release"),
@@ -267,7 +285,7 @@ def execute(sim_schema, scenario, db):
         if db:
             progress(1)
         logger.info(
-            f"[{sim_id}] Level 1 2D hydrodynamic solver complete. Exporting GIS result layers..."
+            f"[{sim_id}] {sim_schema.modelLevel} 2D hydrodynamic solver complete. Exporting GIS result layers..."
         )
 
         from gis.basins import AREAS, exposure_layers
@@ -356,6 +374,19 @@ def execute(sim_schema, scenario, db):
                 db.add(art_model)
 
             db.commit()
+            logger.info(
+                json.dumps(
+                    {
+                        "event": "simulation.completed",
+                        "run": sim_id,
+                        "model": sim_schema.modelLevel,
+                        "seconds": round(exec_time, 4),
+                        "steps": grid_result.analysis["steps"],
+                        "balance_pct": mb["mass_balance_error_percent"],
+                        "peak_area_km2": grid_result.analysis["peaks"]["area"],
+                    }
+                )
+            )
             logger.info(f"[{sim_id}] Simulation state and result artifacts persisted to database.")
 
         return sim_schema

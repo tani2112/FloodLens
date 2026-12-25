@@ -64,3 +64,7 @@ playwright-report/
 
 data/prepared/
 data/private/
+
+# Retired root npm stub (the active package lives under frontend/)
+/package-lock.json
+.ruff_cache/

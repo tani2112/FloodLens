@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect } from 'react';
+import { InflowPreview } from '../components/common/InflowPreview';
+import { lazy, Suspense, useState, useRef, useEffect } from 'react';
 import { useNavigate, Link, useParams, Navigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, Play, LoaderCircle, Monitor, Server } from 'lucide-react';
 import {
@@ -16,6 +17,7 @@ import { readFacilities } from '../services/facilities';
 import { readRelease } from '../services/release';
 import { launch } from '../services/api/client';
 import { newPath } from '../components/layout/TopNav';
+const AreaPicker = lazy(() => import('../components/map/AreaPicker'));
 const steps = ['study-area', 'scenario', 'model', 'review'];
 const titles = ['Study area', 'Scenario', 'Model', 'Review'];
 const fields: [keyof Parameters, string, string, number, number, number][] = [
@@ -49,7 +51,7 @@ function retrieve(): Draft {
       d?.parameters &&
       Object.hasOwn(kinds, d.type) &&
       ['local', 'server'].includes(d.mode) &&
-      basins.some((b) => b.key === d.basin)
+      (d.custom || basins.some((b) => b.key === d.basin))
     )
       return { ...d, parameters: { ...initial, ...d.parameters } };
   } catch {}
@@ -79,13 +81,14 @@ export function Wizard() {
   useEffect(() => {
     if (idx === 0) {
       const project = query.get('project') ?? undefined;
-      set((d) => ({ ...d, projectId: project, mode: project ? 'server' : d.mode }));
+      set((d) => ({ ...d, projectId: project, mode: project && !d.custom ? 'server' : d.mode }));
     }
     const pick = basins.find((b) => b.id === query.get('studyAreaId'));
     if (pick)
       set((d) => ({
         ...d,
         facilities: pick.key === d.basin ? d.facilities : undefined,
+        custom: undefined,
         basin: pick.key,
         type: pick.key === 'NP' ? 'glof' : 'dam_break',
       }));
@@ -97,7 +100,8 @@ export function Wizard() {
       /* Continue without draft persistence. */
     }
   }, [draft]);
-  const basin = basins.find((b) => b.key === draft.basin)!;
+  const [draw, showDraw] = useState(false);
+  const basin = draft.custom ?? basins.find((b) => b.key === draft.basin)!;
   const update = (v: Partial<Draft>) =>
     set((d) => ({ ...d, ...(v.basin && v.basin !== d.basin ? { facilities: undefined } : {}), ...v }));
   const p = draft.parameters;
@@ -149,7 +153,7 @@ export function Wizard() {
         key={step}
         onSubmit={(e) => {
           e.preventDefault();
-          if (idx > 0 && blocked) return;
+          if ((idx === 0 && draw) || (idx > 0 && blocked)) return;
           if (idx === 3) setConfirm(true);
           else navigate(jump(idx + 1));
         }}
@@ -160,6 +164,33 @@ export function Wizard() {
               <h2>Choose a study area</h2>
               <p>The selected basin determines the terrain, breach location and settlements.</p>
             </div>
+            <button type="button" className="btn" onClick={() => showDraw(!draw)}>
+              {draw ? 'Close map' : 'Draw area or upload DEM'}
+            </button>
+            {draw && (
+              <Suspense fallback={<p>Loading map…</p>}>
+                <AreaPicker
+                  basin={basin}
+                  apply={(custom) => {
+                    update({
+                      custom,
+                      basin: custom.key,
+                      mode: 'local',
+                      type: 'dam_break',
+                      facilities: undefined,
+                      level: 'level1',
+                      projectId: undefined,
+                    });
+                    showDraw(false);
+                  }}
+                />
+              </Suspense>
+            )}
+            {draft.custom && (
+              <p className="notice">
+                Selected · {basin.location} · {basin.cell} m · {basin.custom?.source}
+              </p>
+            )}
             <div className="area-grid">
               {basins.map((b) => (
                 <button
@@ -167,7 +198,14 @@ export function Wizard() {
                   className="choice basin-choice"
                   aria-pressed={b.key === basin.key}
                   key={b.id}
-                  onClick={() => update({ basin: b.key, type: b.key === 'NP' ? 'glof' : 'dam_break' })}
+                  onClick={() => {
+                    showDraw(false);
+                    update({
+                      custom: undefined,
+                      basin: b.key,
+                      type: b.key === 'NP' ? 'glof' : 'dam_break',
+                    });
+                  }}
                 >
                   <img src={'/terrain/' + b.key + '.webp'} alt="" />
                   <span>
@@ -219,7 +257,8 @@ export function Wizard() {
               <summary>Infrastructure · optional GeoJSON</summary>
               <p>
                 Upload 1–250 WGS 84 points in a FeatureCollection. Each point needs name and category
-                properties, such as a school or bridge. Only share data you have permission to use.
+                properties, such as a school or bridge. Optional population counts require a source
+                property. Only share data you have permission to use.
               </p>
               <input
                 type="file"
@@ -266,8 +305,8 @@ export function Wizard() {
               <summary>Custom release hydrograph · optional CSV</summary>
               <p>
                 Use the header time_s,discharge_m3s and 2–5,000 numeric rows. Start at 0 seconds and cover
-                the full duration. Linear interpolation replaces the breach estimate. The volume limit still
-                applies.
+                the full duration. Linear interpolation replaces the breach estimate. The volume limit
+                still applies.
               </p>
               <input
                 type="file"
@@ -310,6 +349,7 @@ export function Wizard() {
                 </button>
               )}
             </details>
+            <InflowPreview draft={draft} />
             <div className="notice between">
               <span>
                 {draft.release ? 'Input peak' : 'Estimated peak inflow'}{' '}
@@ -338,14 +378,16 @@ export function Wizard() {
             <small>
               {draft.release
                 ? 'Custom inflow overrides the estimated breach rate. Head, width and formation time do not change the uploaded rate.'
-                : 'Estimated peak before the reservoir volume limit. Piping uses head and volume to estimate peak inflow. Width applies to the other mechanisms.'}
+                : draft.type === 'water_release'
+                  ? 'Collapse starts at peak flow. Reservoir volume sets the exponential decay time. Formation time is unused.'
+                  : 'Estimated peak before the reservoir volume limit. Piping uses head and volume to estimate peak inflow. Width applies to the other mechanisms.'}
             </small>
           </>
         )}
         {idx === 2 && (
           <>
             <div>
-              <h2>Level 1 · 2D diffusive wave</h2>
+              <h2>Choose a simulation engine</h2>
               <p>
                 Routes water between neighbouring cells on a {basin.cell} m grid. Each run saves the flood
                 extent, timeline and settlement exposure.
@@ -357,7 +399,7 @@ export function Wizard() {
                 type="button"
                 className="choice"
                 aria-pressed={draft.mode === 'local'}
-                onClick={() => update({ mode: 'local' })}
+                onClick={() => update({ mode: 'local', level: 'level1' })}
               >
                 <Monitor />
                 <span>
@@ -367,7 +409,7 @@ export function Wizard() {
               <button
                 type="button"
                 className="choice"
-                disabled={!connected}
+                disabled={!connected || !!draft.custom}
                 aria-pressed={draft.mode === 'server'}
                 onClick={() => update({ mode: 'server' })}
               >
@@ -384,8 +426,23 @@ export function Wizard() {
                 </span>
               </button>
             </div>
+            {draft.mode === 'server' && (
+              <label>
+                Solver
+                <select
+                  value={draft.level ?? 'level1'}
+                  onChange={(e) => update({ level: e.target.value as Draft['level'] })}
+                >
+                  <option value="level1">Level 1 · diffusive wave</option>
+                  <option value="level2">Level 2 · shallow water (experimental)</option>
+                </select>
+              </label>
+            )}
             <p>
-              Only the Level 1 solver is implemented. These coarse estimates are for exploring scenarios.
+              {draft.level === 'level2'
+                ? 'Conserves mass and solves momentum with adaptive substeps. Allow more time. '
+                : ''}
+              Uncalibrated scenario screening only.
             </p>
           </>
         )}
@@ -410,7 +467,10 @@ export function Wizard() {
                   <dt>Grid</dt>
                   <dd>{basin.cell} m</dd>
                   <dt>Solver</dt>
-                  <dd>Level 1 · {draft.mode === 'local' ? 'Browser' : 'Server'}</dd>
+                  <dd>
+                    {draft.level === 'level2' ? 'Level 2 · experimental' : 'Level 1'} ·{' '}
+                    {draft.mode === 'local' ? 'Browser' : 'Server'}
+                  </dd>
                 </dl>
               </div>
               <div>
@@ -448,6 +508,7 @@ export function Wizard() {
           <button
             className="btn primary"
             disabled={
+              (idx === 0 && draw) ||
               (idx > 0 && blocked) ||
               progress !== null ||
               (idx >= 2 && draft.mode === 'server' && !connected)

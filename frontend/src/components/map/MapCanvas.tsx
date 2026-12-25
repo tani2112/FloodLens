@@ -1,5 +1,7 @@
 import { siteAt } from '../../data/model';
 import './terrain';
+import { loadElevation } from '../../services/terrain';
+import { contours } from './contours';
 import { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import maplibregl, { type GeoJSONSource, type LngLatLike, type Map as GLMap } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -17,6 +19,12 @@ export default function MapCanvas(props: MapProps) {
   const { run, base, layers, points, variable, data, selected, tool } = props;
   const b = run.basin;
   useEffect(() => {
+    if (map && props.selected >= -1) {
+      props.view.current?.focus(siteAt(run, props.selected)?.coords ?? b.route[0]);
+    }
+  }, [map, props.selected]);
+  useEffect(() => {
+    if (b.custom) return;
     const [w, s, e, n] = b.relief;
     const bearing = b.key === 'NP' ? -26 : 0;
     let m: GLMap;
@@ -39,6 +47,8 @@ export default function MapCanvas(props: MapProps) {
             },
             drainage: { type: 'geojson', data: '/terrain/' + b.key + '-drainage.geojson' },
             river: { type: 'geojson', data: lines(b.route) },
+            topo: { type: 'geojson', data: blank() },
+            context: { type: 'vector', tiles: ['context://{z}/{x}/{y}'], minzoom: 14, maxzoom: 14 },
             wet: { type: 'geojson', data: blank(), tolerance: 0 },
             draw: { type: 'geojson', data: blank() },
           },
@@ -58,6 +68,46 @@ export default function MapCanvas(props: MapProps) {
               paint: { 'line-width': 3, 'line-color': '#61c6f8' },
             },
             {
+              id: 'contours',
+              type: 'line',
+              source: 'topo',
+              minzoom: 13,
+              paint: { 'line-color': '#4a4928', 'line-width': 0.85, 'line-opacity': 0.38 },
+            },
+            {
+              id: 'roads',
+              type: 'line',
+              source: 'context',
+              'source-layer': 'transportation',
+              minzoom: 14,
+              filter: ['==', ['geometry-type'], 'LineString'],
+              paint: {
+                'line-color': '#fff2c0',
+                'line-opacity': 0.85,
+                'line-width': ['interpolate', ['linear'], ['zoom'], 14, 1, 18, 5],
+              },
+            },
+            {
+              id: 'bank',
+              type: 'fill',
+              source: 'context',
+              'source-layer': 'water',
+              minzoom: 14,
+              paint: { 'fill-color': '#397fa8', 'fill-opacity': 0.55 },
+            },
+            {
+              id: 'houses',
+              type: 'fill-extrusion',
+              source: 'context',
+              'source-layer': 'building',
+              minzoom: 14,
+              paint: {
+                'fill-extrusion-color': '#f9e3bf',
+                'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 5],
+                'fill-extrusion-opacity': 0.86,
+              },
+            },
+            {
               id: 'wet',
               type: 'fill',
               source: 'wet',
@@ -65,6 +115,18 @@ export default function MapCanvas(props: MapProps) {
                 'fill-color': ['get', 'color'],
                 'fill-opacity': 0.88,
                 'fill-outline-color': ['get', 'color'],
+              },
+            },
+            {
+              id: 'footprints',
+              type: 'line',
+              source: 'context',
+              'source-layer': 'building',
+              minzoom: 14,
+              paint: {
+                'line-color': '#332614',
+                'line-opacity': 0.85,
+                'line-width': ['interpolate', ['linear'], ['zoom'], 14, 0.55, 17, 1.25],
               },
             },
             {
@@ -84,7 +146,7 @@ export default function MapCanvas(props: MapProps) {
         },
         center: b.route[Math.floor(b.route.length / 2)] as LngLatLike,
         zoom: 11,
-        maxZoom: 17,
+        maxZoom: 19,
         preserveDrawingBuffer: true,
         fadeDuration: 0,
       });
@@ -99,7 +161,8 @@ export default function MapCanvas(props: MapProps) {
       const start = b.route[0],
         last = b.route.at(-1)!;
       const mobile = box.current!.clientWidth < 600;
-      const mid = b.key === 'NP' ? [85.329, 28.185] : [(start[0] + last[0]) / 2, (start[1] + last[1]) / 2];
+      const mid =
+        b.key === 'NP' ? [85.329, 28.185] : [(start[0] + last[0]) / 2, (start[1] + last[1]) / 2];
       const km = distance(start, last),
         factor = b.key === 'NP' ? 1.12 : 1.25;
       const pixels = Math.min(
@@ -130,21 +193,42 @@ export default function MapCanvas(props: MapProps) {
     const obs = new ResizeObserver(() => {
       if (!box.current?.isConnected) return;
       m.resize();
-      if (run.source === 'Example') reset();
+      if (run.source === 'Example' && m.getZoom() < 13) reset();
     });
     obs.observe(box.current!);
+    let revision = 0;
+    let heights: Promise<Int16Array> | undefined;
+    const updateContours = async () => {
+      const key = ++revision;
+      if (m.getZoom() < 13 || !m.getSource('topo')) return;
+      const bounds = m.getBounds();
+      try {
+        const z = await (heights ??= loadElevation(b));
+        if (key !== revision || !box.current?.isConnected) return;
+        const paths = contours(b, z, [
+          bounds.getWest(),
+          bounds.getSouth(),
+          bounds.getEast(),
+          bounds.getNorth(),
+        ]);
+        (m.getSource('topo') as GeoJSONSource).setData({ type: 'MultiLineString', coordinates: paths });
+      } catch {
+        heights = undefined;
+      }
+    };
+    m.on('moveend', updateContours);
     m.on('load', () => {
       setMap(m);
       latest.current.onBearing(m.getBearing());
     });
     m.on('rotate', () => latest.current.onBearing(m.getBearing()));
     m.on('error', (ev) => {
-      if ('sourceId' in ev && (ev.sourceId === 'online' || ev.sourceId === 'terrain3d')) {
-        latest.current.onError(
-          ev.sourceId === 'online'
-            ? 'Online tiles unavailable. Showing local terrain.'
-            : '3D data unavailable. Showing the 2D map.'
-        );
+      if ('sourceId' in ev && ev.sourceId === 'online') {
+        latest.current.onError('Online tiles unavailable. Showing local terrain.');
+        return;
+      }
+      if ('sourceId' in ev && ev.sourceId === 'terrain3d') {
+        latest.current.onError('3D data unavailable. Showing the 2D map.');
         m.setTerrain(null);
         m.easeTo({ pitch: 0 });
       }
@@ -159,7 +243,13 @@ export default function MapCanvas(props: MapProps) {
     props.view.current = {
       reset,
       zoom: (delta) => m.zoomTo(m.getZoom() + delta, { duration: 250 }),
-      focus: (p) => m.easeTo({ center: p as LngLatLike, duration: 350 }),
+      focus: (p) =>
+        m.easeTo({
+          center: p as LngLatLike,
+          zoom: Math.max(m.getZoom(), 15.4),
+          pitch: 46,
+          duration: 750,
+        }),
       tilt: () => {
         if (!m.getLayer('wet')) return;
         if (!m.getSource('terrain3d'))
@@ -176,6 +266,7 @@ export default function MapCanvas(props: MapProps) {
       },
     };
     return () => {
+      revision++;
       obs.disconnect();
       props.view.current = null;
       m.remove();
@@ -193,12 +284,20 @@ export default function MapCanvas(props: MapProps) {
     map.setPaintProperty('terrain', 'raster-brightness-max', base === 'dark' ? 0.36 : 1);
     if (base === 'satellite' || base === 'streets') {
       map.addSource('online', { type: 'raster', tiles: [tiles[base]], tileSize: 256, maxzoom: 18 });
-      map.addLayer({ id: 'online', source: 'online', type: 'raster' }, 'river');
+      map.addLayer(
+        {
+          id: 'online',
+          source: 'online',
+          type: 'raster',
+          paint: { 'raster-opacity': base === 'satellite' ? 0.82 : 0.94, 'raster-saturation': -0.14 },
+        },
+        'drainage'
+      );
     }
   }, [map, base]);
   useEffect(() => {
     if (!map) return;
-    if (!fitted.current && run.source !== 'Example' && data.features.length) {
+    if (!fitted.current && selected < -1 && run.source !== 'Example' && data.features.length) {
       const bounds = new maplibregl.LngLatBounds();
       for (const feature of data.features)
         for (const p of feature.geometry.coordinates[0]) bounds.extend(p as LngLatLike);
@@ -207,6 +306,10 @@ export default function MapCanvas(props: MapProps) {
     }
     (map.getSource('wet') as GeoJSONSource).setData(colored(props));
     map.setPaintProperty('wet', 'fill-opacity', props.opacity);
+    for (const layer of ['houses', 'footprints'])
+      map.setLayoutProperty(layer, 'visibility', layers.buildings ? 'visible' : 'none');
+    map.setLayoutProperty('roads', 'visibility', layers.roads ? 'visible' : 'none');
+    map.setLayoutProperty('bank', 'visibility', layers.river ? 'visible' : 'none');
     map.setLayoutProperty('wet', 'visibility', layers.flood ? 'visible' : 'none');
     map.setLayoutProperty('drainage', 'visibility', layers.river ? 'visible' : 'none');
     map.setLayoutProperty('river', 'visibility', layers.river ? 'visible' : 'none');
@@ -215,7 +318,9 @@ export default function MapCanvas(props: MapProps) {
     if (!map) return;
     const markers: maplibregl.Marker[] = [];
     for (let i = -1; i < run.places.length + (run.facilities?.length ?? 0); i++) {
-      if (i === -1 ? !layers.source : i >= run.places.length ? !layers.infrastructure : !layers.settlements)
+      if (
+        i === -1 ? !layers.source : i >= run.places.length ? !layers.infrastructure : !layers.settlements
+      )
         continue;
       const el = marker(run, i, () => latest.current.onSelect(i));
       if (i === selected) el.classList.add('selected');
@@ -242,7 +347,7 @@ export default function MapCanvas(props: MapProps) {
       marks.forEach((m) => m.remove());
     };
   }, [map, points, tool]);
-  if (failed)
+  if (failed || b.custom)
     return (
       <Suspense>
         <FlatMap {...props} />

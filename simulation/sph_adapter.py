@@ -1,21 +1,31 @@
-"""
-SPH Near-Field Breach Jet Adapter Stub
-Small-domain 2D Smoothed Particle Hydrodynamics dam-break-in-a-box demo.
-Adapter implementation scheduled for Phase 11.
-"""
+"""Import SPH gauge postprocessing on a complete grid, not raw particle velocities."""
 
-from typing import Dict, Any
-from simulation.engine import BaseSimulationEngine, StandardGridResult, GridMetadata
+import csv
+import numpy as np
+from simulation.engine import BaseSimulationEngine
+from simulation.external import imported
+
 
 class SPHAdapter(BaseSimulationEngine):
-    """Adapter for near-field 2D SPH dam-break simulation."""
-    
-    def run(self, scenario_config: Dict[str, Any], domain_config: str) -> StandardGridResult:
-        meta = GridMetadata(width=50, height=50, cell_size=2.0)
-        return StandardGridResult(
-            simulation_id=scenario_config.get("simulation_id", "sim-stub-sph"),
-            grid_meta=meta,
-            solver_name="SPH_NearField_Demo_Adapter",
-            solver_level="sph_adapter",
-            execution_time_seconds=0.0
-        )
+    def run(self, scenario_config, domain_config):
+        frames = {}
+        shape = (2, scenario_config["rows"], scenario_config["cols"])
+        with open(domain_config, encoding="utf8", newline="") as stream:
+            reader = csv.DictReader(stream)
+            if reader.fieldnames != ["time_s", "row", "col", "depth_m", "u_ms", "v_ms"]:
+                raise ValueError("Expected elapsed time, row, column, depth and horizontal components")
+            for point in reader:
+                t = float(point["time_s"])
+                i, j = int(point["row"]), int(point["col"])
+                if t not in frames:
+                    frames[t] = np.full(shape, np.nan)
+                a = frames[t]
+                if not (0 <= i < shape[1] and 0 <= j < shape[2]) or not np.isnan(a[0, i, j]):
+                    raise ValueError("Duplicate or out-of-bounds cell")
+                a[:, i, j] = (
+                    float(point["depth_m"]),
+                    np.hypot(float(point["u_ms"]), float(point["v_ms"])),
+                )
+        times = sorted(frames)
+        values = np.stack([frames[t] for t in times])
+        return imported(scenario_config, times, values[:, 0], values[:, 1], "sph_adapter")

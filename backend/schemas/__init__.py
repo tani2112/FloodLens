@@ -29,6 +29,15 @@ class ReleaseSchema(BaseModel):
 
 
 class FacilitySchema(BaseModel):
+    population: Optional[int] = Field(default=None, ge=0, le=100000000)
+    source: Optional[str] = Field(default=None, max_length=200, pattern=r"\S")
+
+    @model_validator(mode="after")
+    def require_source(self):
+        if self.population is not None and not self.source:
+            raise ValueError("Population counts require a source")
+        return self
+
     name: str = Field(min_length=1, max_length=80, pattern=r"\S")
     category: str = Field(min_length=1, max_length=40, pattern=r"\S")
     coords: tuple[float, float]

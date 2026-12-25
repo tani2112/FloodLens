@@ -39,3 +39,26 @@ class ObservationTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         local_mask(path, b)
         self.assertEqual(timestamp("2024-01-01T05:30:00+05:30"), "2024-01-01T00:00:00Z")
+
+    def test_vv_change_excludes_baseline_water(self):
+        from scripts.observation import change_mask
+
+        b = dict(bounds=[0, 0, 2, 2], rows=2, cols=2)
+        with TemporaryDirectory() as d:
+            paths = [Path(d) / name for name in ["pre.tif", "post.tif"]]
+            for path, values in zip(paths, [[[-9, -22], [-8, -99]], [[-19, -25], [-9, -20]]]):
+                with rasterio.open(
+                    path,
+                    "w",
+                    driver="GTiff",
+                    width=2,
+                    height=2,
+                    count=1,
+                    dtype="float32",
+                    crs="EPSG:4326",
+                    transform=from_bounds(*b["bounds"], 2, 2),
+                    nodata=-99,
+                ) as ds:
+                    ds.write(np.array(values, dtype="float32"), 1)
+            mask, _ = change_mask(*paths, b, -16, 3)
+            np.testing.assert_array_equal(mask, [[1, -1], [0, -1]])

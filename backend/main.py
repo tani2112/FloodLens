@@ -32,6 +32,8 @@ async def lifespan(app: FastAPI):
     logger.info(
         f"Starting {settings.PROJECT_NAME} (env={settings.APP_ENV}, log_level={settings.LOG_LEVEL})..."
     )
+    from backend.services.simulation_service import recover_jobs
+    recover_jobs()
     yield
     logger.info(f"Shutting down {settings.PROJECT_NAME}.")
 

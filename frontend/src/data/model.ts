@@ -2,7 +2,7 @@ import sampleImpact from './nepal-impact.json';
 import catalog from './basins.json';
 import type { FeatureCollection, Polygon } from 'geojson';
 
-export type Basin = typeof catalog.NP;
+export type Basin = typeof catalog.NP & { custom?: { values: number[]; image: string; source: string } };
 export const basins: Basin[] = Object.values(catalog);
 export const nepal = catalog.NP;
 export const examples = basins.filter((b) => b.example);
@@ -25,13 +25,23 @@ export type Frame = {
 };
 export type Metric = 'depth' | 'velocity' | 'area' | 'discharge';
 export type Variable = 'depth' | 'velocity' | 'arrival' | 'extent';
-export type Flood = FeatureCollection<Polygon, { depth: number; velocity: number; arrival: number | null }>;
-export type Cell = [index: number, depth: number, velocity: number, arrival: number];
+export type Flood = FeatureCollection<
+  Polygon,
+  { depth: number; velocity: number; arrival: number | null; flowX?: number; flowY?: number }
+>;
+export type Cell = [
+  index: number,
+  depth: number,
+  velocity: number,
+  arrival: number,
+  flowX?: number,
+  flowY?: number,
+];
 export const kinds = {
   glof: 'Glacial lake outburst flood',
   dam_break: 'Overtopping breach',
   natural_blockage: 'Piping breach',
-  water_release: 'Instantaneous collapse',
+  water_release: 'Instantaneous collapse · exponential drawdown',
 };
 export type Kind = keyof typeof kinds;
 export const initial = {
@@ -45,8 +55,16 @@ export const initial = {
 };
 export type Parameters = typeof initial;
 export type Release = { name: string; points: [number, number][] };
-export type Facility = { coords: Point; name: string; category: string };
+export type Facility = {
+  coords: Point;
+  name: string;
+  category: string;
+  population?: number;
+  source?: string;
+};
 export type Draft = {
+  custom?: Basin;
+  level?: 'level1' | 'level2';
   facilities?: Facility[];
   release?: Release;
   projectId?: string;
@@ -66,6 +84,7 @@ export type RecordInfo = {
   release?: Release;
 };
 export type Analysis = {
+  injectedM3?: number;
   version: string;
   model: string;
   timeStepSeconds: number;
@@ -166,17 +185,19 @@ export const metrics = {
   discharge: { title: 'Discharge', unit: 'm³/s', color: '#e98726' },
 };
 export const vars = { depth: 'Depth', velocity: 'Velocity', arrival: 'Arrival time', extent: 'Extent' };
+export const speedBands = [0, 0.5, 1, 2, 3, 6];
 export const palette = {
   depth: ['#a3efff', '#56d8ff', '#13affa', '#1180ed', '#075ed5', '#183caa'],
-  velocity: ['#a4f1f2', '#35d5cf', '#07bca8', '#089581', '#096756', '#054239'],
+  velocity: ['#125bec', '#00caf4', '#ffdf27', '#ff8816', '#ed2334', '#9d073a'],
   arrival: ['#6029b1', '#8541db', '#9b6de7', '#ac90fc', '#c8b5ff', '#ded2fa'],
   extent: ['#0077ea'],
 };
 export const maxValue = (run: Run, key: Variable) =>
   key === 'extent' ? 1 : key === 'arrival' ? run.frames.at(-1)!.minute : Math.max(0.1, peak(run, key));
-export function shade(run: Run, key: Variable, num: number) {
+export function shade(run: Run, key: Variable, num: number, limit = maxValue(run, key)) {
   const ramp = palette[key];
-  return ramp[Math.max(0, Math.min(ramp.length - 1, Math.floor((num / maxValue(run, key)) * ramp.length)))];
+  if (key === 'velocity') return ramp[speedBands.slice(1).filter((t) => num >= t).length];
+  return ramp[Math.max(0, Math.min(ramp.length - 1, Math.floor((num / limit) * ramp.length)))];
 }
 
 export function siteAt(run: Run, index: number) {

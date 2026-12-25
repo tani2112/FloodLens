@@ -1,0 +1,22 @@
+services:
+  spatial:
+    image: postgis/postgis:16-3.5
+    environment:
+      POSTGRES_DB: floodlens
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a URL-safe POSTGRES_PASSWORD}
+    volumes:
+      - spatial-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d floodlens"]
+      interval: 5s
+      timeout: 3s
+      retries: 16
+  backend:
+    depends_on:
+      spatial:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD}@spatial/floodlens
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn backend.main:app --host 0.0.0.0 --port 8000"]
+volumes:
+  spatial-data:
